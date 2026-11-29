@@ -56,6 +56,7 @@ import {
 } from '../lib/pricing';
 import { englishOnlyName } from '../lib/englishOnlyName';
 import { normalizeImageCrop } from '../lib/imageCrop';
+import { resolveImagePlacement } from '../lib/imagePlacement';
 
 const PRIMARY_DB_PATH = path.join(process.cwd(), 'data', 'studio-db.json');
 const DURATION_TIER_LABELS: Record<DurationTier, string> = {
@@ -1091,6 +1092,13 @@ function toPlainPortfolioItem(raw: Record<string, unknown>): PortfolioItem {
 
   const desktopCrop = normalizeImageCrop(raw.desktopCrop);
   const mobileCrop = normalizeImageCrop(raw.mobileCrop);
+  const placement = resolveImagePlacement(raw as {
+    isHeroFeatured?: boolean;
+    isHeroDesktop?: boolean;
+    isHeroMobile?: boolean;
+    showInStories?: boolean;
+    showInShowcase?: boolean;
+  });
 
   return {
     id,
@@ -1109,7 +1117,14 @@ function toPlainPortfolioItem(raw: Record<string, unknown>): PortfolioItem {
     shootNotes: typeof raw.shootNotes === 'string' ? raw.shootNotes : '',
     exif: typeof raw.exif === 'string' ? raw.exif : '',
     dateLabel: typeof raw.dateLabel === 'string' ? raw.dateLabel : '',
-    isHeroFeatured: raw.isHeroFeatured === true,
+    isHeroFeatured: placement.isHeroFeatured,
+    isHeroDesktop: placement.isHeroDesktop,
+    isHeroMobile: placement.isHeroMobile,
+    showInStories: placement.showInStories,
+    showInShowcase: placement.showInShowcase,
+    showInFilmstrip: placement.showInFilmstrip,
+    showInAbout: placement.showInAbout,
+    showcaseSlot: placement.showcaseSlot,
     isVisible: raw.isVisible !== false,
     aspect: raw.aspect === 'wide' ? 'wide' : raw.aspect === 'tall' ? 'tall' : 'standard',
     ...(desktopCrop ? { desktopCrop } : {}),
@@ -1736,6 +1751,10 @@ export async function addPortfolioItemOnServer(
   const imageId = `pf-${new Types.ObjectId().toString()}`;
   const desktopCrop = normalizeImageCrop(item.desktopCrop);
   const mobileCrop = normalizeImageCrop(item.mobileCrop);
+  const placement = resolveImagePlacement(item);
+  if (placement.showInAbout) {
+    await images.updateMany({}, { $set: { showInAbout: false } }).exec();
+  }
   const createdRecord = await images.create({
     ...item,
     id: imageId,
@@ -1743,6 +1762,14 @@ export async function addPortfolioItemOnServer(
     imageUrl: item.imageUrl || item.secure_url,
     secure_url: item.secure_url || item.imageUrl,
     folder: item.folder || 'gkstudios',
+    isHeroFeatured: placement.isHeroFeatured,
+    isHeroDesktop: placement.isHeroDesktop,
+    isHeroMobile: placement.isHeroMobile,
+    showInStories: placement.showInStories,
+    showInShowcase: placement.showInShowcase,
+    showInFilmstrip: placement.showInFilmstrip,
+    showInAbout: placement.showInAbout,
+    showcaseSlot: placement.showcaseSlot,
     isVisible: item.isVisible ?? true,
     ...(desktopCrop ? { desktopCrop } : {}),
     ...(mobileCrop ? { mobileCrop } : {}),
@@ -1794,12 +1821,51 @@ export async function updatePortfolioItemOnServer(
     else delete sanitizedPatch.mobileCrop;
   }
 
+  if (
+    patch.isHeroDesktop !== undefined ||
+    patch.isHeroMobile !== undefined ||
+    patch.isHeroFeatured !== undefined
+  ) {
+    const existing = await images.findOne(getGalleryImageFilter(id)).lean().exec();
+    if (!existing) throw new PortfolioItemNotFoundError(id);
+
+    if (
+      patch.isHeroFeatured !== undefined &&
+      patch.isHeroDesktop === undefined &&
+      patch.isHeroMobile === undefined
+    ) {
+      sanitizedPatch.isHeroDesktop = patch.isHeroFeatured;
+      sanitizedPatch.isHeroMobile = patch.isHeroFeatured;
+      sanitizedPatch.isHeroFeatured = patch.isHeroFeatured;
+    } else {
+      const current = resolveImagePlacement(
+        existing as unknown as {
+          isHeroFeatured?: boolean;
+          isHeroDesktop?: boolean;
+          isHeroMobile?: boolean;
+          showInStories?: boolean;
+          showInShowcase?: boolean;
+        }
+      );
+      const nextDesktop =
+        typeof patch.isHeroDesktop === 'boolean' ? patch.isHeroDesktop : current.isHeroDesktop;
+      const nextMobile =
+        typeof patch.isHeroMobile === 'boolean' ? patch.isHeroMobile : current.isHeroMobile;
+      sanitizedPatch.isHeroDesktop = nextDesktop;
+      sanitizedPatch.isHeroMobile = nextMobile;
+      sanitizedPatch.isHeroFeatured = nextDesktop || nextMobile;
+    }
+  }
+
   const updated = await images.findOneAndUpdate(
     getGalleryImageFilter(id),
     { $set: sanitizedPatch },
     { new: true, runValidators: true }
   ).exec();
   if (!updated) throw new PortfolioItemNotFoundError(id);
+  if (sanitizedPatch.showInAbout === true) {
+    await images.updateMany({ _id: { $ne: updated._id } }, { $set: { showInAbout: false } }).exec();
+  }
   return getStudioState();
 }
 

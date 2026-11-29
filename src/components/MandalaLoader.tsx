@@ -188,15 +188,14 @@ export function MandalaPageLoader({ visible }: MandalaPageLoaderProps) {
 }
 
 /**
- * Lightweight inline Mandala placeholder shown behind photos while streaming in.
+ * Lightweight CSS shimmer placeholder shown behind photos while streaming in
+ * (single DOM node without SVG spinner overhead when rendering 50+ gallery items).
  */
 export function MandalaImagePlaceholder({ className = '' }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={`gk-mandala-inline absolute inset-0 flex items-center justify-center bg-[#072421] ${className}`}
-    >
-      <MandalaCrestSpinner size="sm" className="opacity-75" />
-    </div>
+      className={`gk-mandala-inline gk-shimmer-card absolute inset-0 bg-[#072421] ${className}`}
+    />
   );
 }

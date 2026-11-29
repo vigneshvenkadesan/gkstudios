@@ -8,6 +8,7 @@ import {
 } from '@/src/server/studioStore';
 import { PortfolioItem } from '@/src/types/studio';
 import { normalizeImageCrop } from '@/src/lib/imageCrop';
+import { normalizeShowcaseSlot } from '@/src/lib/imagePlacement';
 
 function getEditablePatch(body: Partial<PortfolioItem>): Partial<PortfolioItem> {
   const patch: Partial<PortfolioItem> = {};
@@ -19,6 +20,13 @@ function getEditablePatch(body: Partial<PortfolioItem>): Partial<PortfolioItem> 
   if (typeof body.exif === 'string') patch.exif = body.exif;
   if (typeof body.dateLabel === 'string') patch.dateLabel = body.dateLabel;
   if (typeof body.isHeroFeatured === 'boolean') patch.isHeroFeatured = body.isHeroFeatured;
+  if (typeof body.isHeroDesktop === 'boolean') patch.isHeroDesktop = body.isHeroDesktop;
+  if (typeof body.isHeroMobile === 'boolean') patch.isHeroMobile = body.isHeroMobile;
+  if (typeof body.showInStories === 'boolean') patch.showInStories = body.showInStories;
+  if (typeof body.showInShowcase === 'boolean') patch.showInShowcase = body.showInShowcase;
+  if (typeof body.showInFilmstrip === 'boolean') patch.showInFilmstrip = body.showInFilmstrip;
+  if (typeof body.showInAbout === 'boolean') patch.showInAbout = body.showInAbout;
+  if (typeof body.showcaseSlot === 'string') patch.showcaseSlot = normalizeShowcaseSlot(body.showcaseSlot);
   if (typeof body.isVisible === 'boolean') patch.isVisible = body.isVisible;
   if (body.aspect === 'wide' || body.aspect === 'standard' || body.aspect === 'tall') patch.aspect = body.aspect;
   const desktopCrop = normalizeImageCrop(body.desktopCrop);
