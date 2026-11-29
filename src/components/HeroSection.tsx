@@ -198,6 +198,7 @@ export function HeroSection({ onViewPackages, onExploreWork, onHeroReady }: Hero
               transition={{ duration: 0.75, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
               className="font-serif text-5xl sm:text-6xl md:text-7xl lg:text-[6.25rem] font-semibold tracking-[-0.025em] text-white leading-[0.98] [text-shadow:0_2px_16px_rgba(0,0,0,0.35)]"
             >
+              
               <svg
                 aria-hidden="true"
                 width="0.7em"
