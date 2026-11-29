@@ -33,6 +33,13 @@ interface GalleryImageDocument extends mongoose.Document {
   exif?: string;
   dateLabel?: string;
   isHeroFeatured?: boolean;
+  isHeroDesktop?: boolean;
+  isHeroMobile?: boolean;
+  showInStories?: boolean;
+  showInShowcase?: boolean;
+  showInFilmstrip?: boolean;
+  showInAbout?: boolean;
+  showcaseSlot?: string;
   isVisible?: boolean;
   aspect?: 'wide' | 'standard' | 'tall';
   desktopCrop?: ImageCropConfig;
@@ -66,6 +73,13 @@ const GalleryImageSchema = new Schema<GalleryImageDocument>(
     exif: String,
     dateLabel: String,
     isHeroFeatured: { type: Boolean, default: false },
+    isHeroDesktop: { type: Boolean, default: undefined },
+    isHeroMobile: { type: Boolean, default: undefined },
+    showInStories: { type: Boolean, default: true },
+    showInShowcase: { type: Boolean, default: true },
+    showInFilmstrip: { type: Boolean, default: true },
+    showInAbout: { type: Boolean, default: false },
+    showcaseSlot: { type: String, default: 'auto' },
     isVisible: { type: Boolean, default: true },
     aspect: { type: String, enum: ['wide', 'standard', 'tall'], default: 'standard' },
     desktopCrop: { type: ImageCropSchema, default: undefined },

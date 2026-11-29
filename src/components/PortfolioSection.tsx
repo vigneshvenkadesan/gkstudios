@@ -28,15 +28,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/src/components/ui/dialog';
-import { SHIMMER_BLUR_DATA_URL, usePreloadImagesOnApproach } from '@/src/lib/imageBlur';
+import {
+  SHIMMER_BLUR_DATA_URL,
+  preloadImage,
+  studioImageLoader,
+  usePreloadImagesOnApproach,
+} from '@/src/lib/imageBlur';
 import { getResponsiveCropStyle } from '@/src/lib/imageCrop';
+import { resolveImagePlacement } from '@/src/lib/imagePlacement';
 import { MandalaImagePlaceholder } from '@/src/components/MandalaLoader';
 import { ComplementaryHighlightText } from '@/src/components/ComplementaryHighlightText';
 import { EventTypeIcon } from '@/src/components/common/EventTypeIcon';
 
 interface PortfolioSectionProps {
   onBookCategory: (category: EventCategory) => void;
-  externalCategoryFilter?: EventCategory | null;
+  externalCategoryFilter?: EventCategory | { category: EventCategory; key: number } | null;
 }
 
 export function PortfolioSection({
@@ -51,6 +57,7 @@ export function PortfolioSection({
   const prefersReducedMotion = Boolean(useReducedMotion());
 
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [visibleLimit, setVisibleLimit] = useState(15);
   const [lightboxItem, setLightboxItem] = useState<PortfolioItem | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [loadedImages, setLoadedImages] = useState<Record<string, boolean>>({});
@@ -58,13 +65,20 @@ export function PortfolioSection({
   const sectionRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (externalCategoryFilter) {
-      setSelectedCategory(`category:${normalizeEventCategory(externalCategoryFilter)}`);
-    }
+    if (!externalCategoryFilter) return;
+    const category =
+      typeof externalCategoryFilter === 'string'
+        ? externalCategoryFilter
+        : externalCategoryFilter.category;
+    setSelectedCategory(`category:${normalizeEventCategory(category)}`);
+    setVisibleLimit(15);
   }, [externalCategoryFilter]);
 
   const visiblePortfolio = useMemo(
-    () => portfolio.filter((item) => item.isVisible),
+    () =>
+      portfolio.filter(
+        (item) => item.isVisible && resolveImagePlacement(item).showInStories
+      ),
     [portfolio]
   );
 
@@ -113,24 +127,9 @@ export function PortfolioSection({
     return () => window.removeEventListener('keydown', handleKey);
   }, [lightboxItem, navigateLightbox]);
 
-  const getEditorialLayoutClass = (item: PortfolioItem, index: number): string => {
-    if (selectedCategory !== 'all') {
-      if (item.aspect === 'wide') return 'aspect-[3/2]';
-      if (item.aspect === 'tall') return 'aspect-[3/4]';
-      return 'aspect-[4/3]';
-    }
-    if (index === 0 || item.aspect === 'wide') {
-      return 'md:col-span-2 aspect-[3/2]';
-    }
-    if (item.aspect === 'tall') {
-      return 'aspect-[3/4]';
-    }
-    if (index === 1) {
-      return 'aspect-[4/3] md:aspect-auto md:h-full min-h-[300px]';
-    }
-    if (index === 2 || index === 3) {
-      return 'aspect-[4/5] sm:aspect-[4/4]';
-    }
+  const getMasonryAspectClass = (item: PortfolioItem): string => {
+    if (item.aspect === 'wide') return 'aspect-[3/2]';
+    if (item.aspect === 'tall') return 'aspect-[3/4]';
     return 'aspect-[4/3]';
   };
 
@@ -138,7 +137,23 @@ export function PortfolioSection({
     () => filteredItems.slice(0, 6).map((i) => i.imageUrl),
     [filteredItems]
   );
-  usePreloadImagesOnApproach(sectionRef, preloadUrls, '600px 0px');
+  usePreloadImagesOnApproach(sectionRef, preloadUrls, '600px 0px', 828);
+
+  useEffect(() => {
+    if (!lightboxItem || filteredItems.length <= 1 || activeLightboxIndex === -1) return;
+    const nextItem = filteredItems[(activeLightboxIndex + 1) % filteredItems.length];
+    const prevItem =
+      filteredItems[(activeLightboxIndex - 1 + filteredItems.length) % filteredItems.length];
+    const targetWidth = typeof window !== 'undefined' && window.innerWidth < 768 ? 1080 : 1920;
+    if (nextItem?.imageUrl) preloadImage(nextItem.imageUrl, targetWidth, 95);
+    if (prevItem?.imageUrl) preloadImage(prevItem.imageUrl, targetWidth, 95);
+  }, [lightboxItem, filteredItems, activeLightboxIndex]);
+
+  const displayedItems = useMemo(
+    () => filteredItems.slice(0, visibleLimit),
+    [filteredItems, visibleLimit]
+  );
+  const remainingCount = Math.max(0, filteredItems.length - displayedItems.length);
   const filterOptions = [
     { id: 'all', name: t('portfolio.all'), category: undefined, count: visiblePortfolio.length },
     ...activeEvents.map((event) => ({
@@ -205,7 +220,10 @@ export function PortfolioSection({
                 role="tab"
                 aria-selected={isActive}
                 type="button"
-                onClick={() => setSelectedCategory(option.id)}
+                onClick={() => {
+                  setSelectedCategory(option.id);
+                  setVisibleLimit(15);
+                }}
                 className={`whitespace-nowrap shrink-0 rounded-sm px-4 py-2 text-xs sm:text-sm font-medium transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8C78E] ${
                   isActive
                     ? 'gk-filter-tab-active bg-[#C5B378] text-[#061E1C] font-semibold'
@@ -272,40 +290,57 @@ export function PortfolioSection({
             </div>
           </div>
         ) : (
-          <div className="mt-10 grid grid-cols-1 gap-5 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {filteredItems.map((item, idx) => {
+          <>
+          <div
+            className={
+              displayedItems.length === 1
+                ? 'mt-10 mx-auto max-w-3xl'
+                : displayedItems.length === 2
+                  ? 'mt-10 grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 items-start'
+                  : 'mt-10 columns-1 gap-4 sm:gap-5 md:columns-2 lg:columns-3'
+            }
+          >
+            {displayedItems.map((item, idx) => {
               const event = item.eventId ? eventById.get(item.eventId) : undefined;
+              const isMasonry = displayedItems.length >= 3;
               return (
-              <motion.button
+              <div
                 key={item.id}
+                className={`content-auto-card ${
+                  isMasonry ? 'mb-4 sm:mb-5 break-inside-avoid' : ''
+                }`}
+              >
+              <motion.button
                 type="button"
                 initial={prefersReducedMotion ? false : { opacity: 0, y: 16 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.12 }}
                 transition={{
                   duration: 0.55,
-                  delay: Math.min(idx * 0.09, 0.45),
+                  delay: Math.min((idx % 15) * 0.06, 0.36),
                   ease: [0.16, 1, 0.3, 1],
                 }}
                 onClick={() => setLightboxItem(item)}
-                className={`group relative block w-full overflow-hidden rounded-sm border border-[#C5B378]/18 bg-[#072421] text-left transition-colors duration-300 hover:border-[#D8C78E]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8C78E] cursor-pointer ${getEditorialLayoutClass(
-                  item,
-                  idx
+                className={`group relative block w-full overflow-hidden rounded-sm border border-[#C5B378]/18 bg-[#072421] text-left transition-colors duration-300 hover:border-[#D8C78E]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8C78E] cursor-pointer ${getMasonryAspectClass(
+                  item
                 )}`}
               >
                 {!failedImages[item.id] ? (
                   <div className="absolute inset-0 transition-transform duration-700 ease-out group-hover:scale-[1.04] motion-reduce:group-hover:scale-100">
                     {!loadedImages[item.id] && <MandalaImagePlaceholder />}
                     <Image
+                      loader={studioImageLoader}
                       src={item.imageUrl}
                       alt={`${localizePortfolioText(locale, item.id, 'title', item.title)} — ${translateCategory(locale, item.category)} · ${localizePortfolioText(locale, item.id, 'location', item.location)}`}
                       fill
                       loading={idx < 2 ? 'eager' : 'lazy'}
                       decoding="async"
                       sizes={
-                        idx === 0 || item.aspect === 'wide'
-                          ? '(max-width: 768px) 100vw, 66vw'
-                          : '(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw'
+                        displayedItems.length === 1
+                          ? '(max-width: 768px) 100vw, 768px'
+                          : displayedItems.length === 2
+                            ? '(max-width: 768px) 100vw, 50vw'
+                            : '(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw'
                       }
                       quality={90}
                       placeholder="blur"
@@ -356,9 +391,34 @@ export function PortfolioSection({
                   </h3>
                 </div>
               </motion.button>
+              </div>
               );
             })}
           </div>
+
+          {remainingCount > 0 && (
+            <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setVisibleLimit((prev) => prev + 15)}
+                className="border-[#C5B378]/45 text-[#D8C78E] hover:border-[#D8C78E] hover:text-white"
+              >
+                Load More Stories ({remainingCount} more)
+              </Button>
+              {remainingCount > 15 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setVisibleLimit(filteredItems.length)}
+                  className="text-xs text-[#E6ECEB]/75 hover:text-white"
+                >
+                  {t('portfolio.viewAll')} ({filteredItems.length})
+                </Button>
+              )}
+            </div>
+          )}
+          </>
         )}
 
         <MandalaDivider className="mt-12" />
@@ -375,12 +435,13 @@ export function PortfolioSection({
               <div className="gk-lightbox-stage relative min-h-0 w-full bg-[#041412]">
                 {!failedImages[lightboxItem.id] ? (
                   <Image
+                    loader={studioImageLoader}
                     src={lightboxItem.imageUrl}
                     alt={lightboxItem.title}
                     fill
                     priority
                     sizes="100vw"
-                    quality={100}
+                    quality={95}
                     placeholder="blur"
                     blurDataURL={SHIMMER_BLUR_DATA_URL}
                     className="h-full w-full object-contain"

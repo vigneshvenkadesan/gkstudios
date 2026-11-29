@@ -7,6 +7,7 @@ import {
 } from '@/src/server/studioStore';
 import { EventCategory, PortfolioItem } from '@/src/types/studio';
 import { normalizeImageCrop } from '@/src/lib/imageCrop';
+import { resolveImagePlacement } from '@/src/lib/imagePlacement';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,6 +70,7 @@ export async function POST(request: Request) {
 
     const desktopCrop = normalizeImageCrop(body.desktopCrop);
     const mobileCrop = normalizeImageCrop(body.mobileCrop);
+    const placement = resolveImagePlacement(body);
 
     const item: Omit<PortfolioItem, 'id'> = {
       title,
@@ -81,7 +83,14 @@ export async function POST(request: Request) {
       shootNotes: body.shootNotes?.trim() || '',
       exif: body.exif?.trim() || '',
       dateLabel: body.dateLabel?.trim() || '',
-      isHeroFeatured: body.isHeroFeatured === true,
+      isHeroFeatured: placement.isHeroFeatured,
+      isHeroDesktop: placement.isHeroDesktop,
+      isHeroMobile: placement.isHeroMobile,
+      showInStories: placement.showInStories,
+      showInShowcase: placement.showInShowcase,
+      showInFilmstrip: placement.showInFilmstrip,
+      showInAbout: placement.showInAbout,
+      showcaseSlot: placement.showcaseSlot,
       isVisible: body.isVisible !== false,
       aspect: body.aspect === 'wide' ? 'wide' : body.aspect === 'tall' ? 'tall' : 'standard',
       ...(body.eventId ? { eventId: body.eventId } : {}),

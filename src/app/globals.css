@@ -349,6 +349,10 @@
     color: #FFFFFF !important;
   }
 
+  :is(html[data-gk-public-theme='light'] .public-site #visual-showcase, .public-site[data-theme='light'] #visual-showcase) .gk-drum-card {
+    background-color: #0D2B25 !important;
+  }
+
   :is(html[data-gk-public-theme='light'] .public-site #hero, .public-site[data-theme='light'] #hero) :is([class^='text-[#D8C78E]'], [class*=' text-[#D8C78E]']) {
     color: #F0DFA8 !important;
   }
@@ -825,6 +829,73 @@
     transform-origin: var(--gk-crop-pos-desktop, 50% 50%);
     transform: scale(var(--gk-crop-scale-desktop, 1));
   }
+}
+
+@keyframes gk-ribbon-left {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes gk-ribbon-right {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.gk-ribbon-track-left {
+  width: max-content;
+  will-change: transform;
+  animation: gk-ribbon-left 62s linear infinite;
+}
+
+.gk-ribbon-track-right {
+  width: max-content;
+  will-change: transform;
+  animation: gk-ribbon-right 70s linear infinite;
+}
+
+.gk-ribbon-viewport:hover .gk-ribbon-track-left,
+.gk-ribbon-viewport:hover .gk-ribbon-track-right,
+.gk-ribbon-viewport:focus-within .gk-ribbon-track-left,
+.gk-ribbon-viewport:focus-within .gk-ribbon-track-right,
+.gk-ribbon-paused {
+  animation-play-state: paused !important;
+}
+
+@keyframes gk-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.gk-shimmer-card {
+  background-image: linear-gradient(
+    110deg,
+    rgba(7, 36, 33, 0.96) 20%,
+    rgba(19, 78, 73, 0.65) 50%,
+    rgba(7, 36, 33, 0.96) 80%
+  );
+  background-size: 200% 100%;
+  animation: gk-shimmer 1.8s ease-in-out infinite;
+}
+
+:is(html[data-gk-public-theme='light'], .public-site[data-theme='light']) .gk-shimmer-card {
+  background-image: linear-gradient(
+    110deg,
+    #f3ece0 20%,
+    #fffdf8 50%,
+    #f3ece0 80%
+  ) !important;
 }
 
 /* Subtle studio camera & lens line-art background pattern matching the GK Studios banner */

@@ -33,7 +33,7 @@ import { useEvents } from '@/src/hooks/useEvents';
 import { EventCategoryTabs } from './packages/EventCategoryTabs';
 import { PackageCardSkeleton } from './packages/PackageCardSkeleton';
 import { FastIntakeWizard } from './packages/FastIntakeWizard';
-import { SHIMMER_BLUR_DATA_URL } from '@/src/lib/imageBlur';
+import { SHIMMER_BLUR_DATA_URL, studioImageLoader } from '@/src/lib/imageBlur';
 import { ComplementaryHighlightText } from '@/src/components/ComplementaryHighlightText';
 import { PackageGridShareActions } from '@/src/components/packages/PackageGridShareActions';
 
@@ -413,6 +413,7 @@ export function PackagesSection({
                         {pkgImg && (
                           <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-[#C5B378]/15 bg-[#041513]">
                             <Image
+                              loader={studioImageLoader}
                               src={pkgImg}
                               alt={copy.name}
                               fill

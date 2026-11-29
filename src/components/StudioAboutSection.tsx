@@ -5,9 +5,12 @@ import Image from 'next/image';
 import { ArrowRight, Camera } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { STUDIO_INFO } from '@/src/data/initialStudioData';
+import { useStudio } from '@/src/context/StudioContext';
 import { usePublicPreferences } from '@/src/context/PublicPreferencesContext';
 import { translate } from '@/src/i18n/translations';
-import { SHIMMER_BLUR_DATA_URL } from '@/src/lib/imageBlur';
+import { SHIMMER_BLUR_DATA_URL, studioImageLoader } from '@/src/lib/imageBlur';
+import { getResponsiveCropStyle } from '@/src/lib/imageCrop';
+import { selectAboutSectionPhoto } from '@/src/lib/imagePlacement';
 import { MandalaImagePlaceholder } from '@/src/components/MandalaLoader';
 
 interface StudioAboutSectionProps {
@@ -30,11 +33,17 @@ const STUDIO_HIGHLIGHTS = [
 ] as const;
 
 export function StudioAboutSection({ onMeetStudio }: StudioAboutSectionProps) {
+  const { portfolio } = useStudio();
   const { locale } = usePublicPreferences();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const prefersReducedMotion = Boolean(useReducedMotion());
   const [imageFailed, setImageFailed] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
+
+  const aboutPhoto = selectAboutSectionPhoto(portfolio);
+  const aboutSrc =
+    aboutPhoto?.imageUrl || '/images/portfolio/temple_wedding_gopuram_1794972485937.jpg';
+  const aboutAlt = aboutPhoto?.title || t('about.photoAlt');
 
   return (
     <section
@@ -56,8 +65,10 @@ export function StudioAboutSection({ onMeetStudio }: StudioAboutSectionProps) {
                 <>
                   {!imageLoaded && <MandalaImagePlaceholder />}
                   <Image
-                    src="/images/portfolio/temple_wedding_gopuram_1794972485937.jpg"
-                    alt={t('about.photoAlt')}
+                    key={aboutSrc}
+                    loader={studioImageLoader}
+                    src={aboutSrc}
+                    alt={aboutAlt}
                     fill
                     loading="lazy"
                     sizes="(max-width: 1024px) 100vw, 50vw"
@@ -67,7 +78,10 @@ export function StudioAboutSection({ onMeetStudio }: StudioAboutSectionProps) {
                     decoding="async"
                     onLoad={() => setImageLoaded(true)}
                     onError={() => setImageFailed(true)}
-                    className={`h-full w-full object-cover object-center transition-all duration-700 ease-out group-hover:scale-[1.03] motion-reduce:group-hover:scale-100 ${
+                    style={aboutPhoto ? getResponsiveCropStyle(aboutPhoto) : undefined}
+                    className={`h-full w-full object-cover object-center ${
+                      aboutPhoto ? 'gk-responsive-crop ' : ''
+                    }transition-all duration-700 ease-out group-hover:scale-[1.03] motion-reduce:group-hover:scale-100 ${
                       imageLoaded ? 'opacity-100' : 'opacity-0'
                     }`}
                   />

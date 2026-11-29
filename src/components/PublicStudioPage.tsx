@@ -11,6 +11,8 @@ import { MandalaPageLoader } from "@/src/components/MandalaLoader";
 import { StatsSection } from "@/src/components/StatsSection";
 import { PromiseTimeline } from "@/src/components/PromiseTimeline";
 import { PortfolioSection } from "@/src/components/PortfolioSection";
+import { VisualShowcaseSection } from "@/src/components/VisualShowcaseSection";
+import { CinemaFilmstripSection } from "@/src/components/CinemaFilmstripSection";
 import { PackagesSection } from "@/src/components/PackagesSection";
 import { StudioAboutSection } from "@/src/components/StudioAboutSection";
 import { Footer } from "@/src/components/Footer";
@@ -46,7 +48,7 @@ function PublicStudioContent() {
   const [selectedCategory, setSelectedCategory] =
     useState<EventCategory | null>(null);
   const [portfolioFilterCategory, setPortfolioFilterCategory] =
-    useState<EventCategory | null>(null);
+    useState<{ category: EventCategory; key: number } | null>(null);
   const [isTermsModalOpen, setIsTermsModalOpen] = useState(false);
   const [isPageLoaderVisible, setIsPageLoaderVisible] = useState(true);
 
@@ -140,7 +142,7 @@ function PublicStudioContent() {
   };
 
   const handleFilterPortfolioFromFooter = (category: EventCategory) => {
-    setPortfolioFilterCategory(category);
+    setPortfolioFilterCategory({ category, key: Date.now() });
     jumpToSection("portfolio");
   };
 
@@ -168,10 +170,12 @@ function PublicStudioContent() {
             externalCategoryFilter={portfolioFilterCategory}
           />
           <PromiseTimeline />
+          <CinemaFilmstripSection />
           <PackagesSection
             selectedPackageId={selectedPackageId}
             onSelectPackage={handleSelectPackage}
           />
+          <VisualShowcaseSection />
           <StudioAboutSection onMeetStudio={() => jumpToSection("contact")} />
         </main>
 

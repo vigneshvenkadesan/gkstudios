@@ -5,17 +5,23 @@ import Image from 'next/image';
 import {
   ArrowDown,
   ArrowUp,
+  BookOpen,
   Check,
   Eye,
   EyeOff,
+  Film,
   ImagePlus,
   KeyRound,
+  Layers,
   Loader2,
+  Monitor,
   Pencil,
+  Search,
+  Smartphone,
   Sparkles,
-  Star,
   Trash2,
   Upload,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -38,13 +44,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/src/components/ui/dialog';
-import { SHIMMER_BLUR_DATA_URL } from '@/src/lib/imageBlur';
+import { SHIMMER_BLUR_DATA_URL, studioImageLoader } from '@/src/lib/imageBlur';
 import {
   DEFAULT_IMAGE_CROP,
   getResponsiveCropStyle,
   isCustomImageCrop,
   resolveImageCrop,
 } from '@/src/lib/imageCrop';
+import { resolveImagePlacement } from '@/src/lib/imagePlacement';
 import { DualCropSelector } from '@/src/components/admin/DualCropSelector';
 import {
   compressToMaxSize,
@@ -58,6 +65,113 @@ function mapGridSizeToAspect(gridSize?: string): PortfolioAspect {
   if (gridSize === 'Wide (3:2)') return 'wide';
   if (gridSize === 'Tall (3:4)') return 'tall';
   return 'standard';
+}
+
+interface PlacementState {
+  showInStories: boolean;
+  showInShowcase: boolean;
+  showInFilmstrip: boolean;
+  showInAbout: boolean;
+  isHeroDesktop: boolean;
+  isHeroMobile: boolean;
+}
+
+interface PlacementControlsProps {
+  value: PlacementState;
+  onChange: (patch: Partial<PlacementState>) => void;
+}
+
+function PlacementControls({ value, onChange }: PlacementControlsProps) {
+  const options: Array<{
+    key:
+      | 'showInStories'
+      | 'showInShowcase'
+      | 'showInFilmstrip'
+      | 'showInAbout'
+      | 'isHeroDesktop'
+      | 'isHeroMobile';
+    label: string;
+    group: 'section' | 'hero';
+    icon: React.ReactNode;
+  }> = [
+    {
+      key: 'showInStories',
+      label: 'Stories Section',
+      group: 'section',
+      icon: <BookOpen className="h-3.5 w-3.5" />,
+    },
+    {
+      key: 'showInShowcase',
+      label: '3D Stack Showcase',
+      group: 'section',
+      icon: <Layers className="h-3.5 w-3.5" />,
+    },
+    {
+      key: 'showInFilmstrip',
+      label: 'Cinema Filmstrip',
+      group: 'section',
+      icon: <Film className="h-3.5 w-3.5" />,
+    },
+    {
+      key: 'showInAbout',
+      label: 'About Photo (Our Story)',
+      group: 'section',
+      icon: <UserCheck className="h-3.5 w-3.5" />,
+    },
+    {
+      key: 'isHeroDesktop',
+      label: 'Desktop Hero',
+      group: 'hero',
+      icon: <Monitor className="h-3.5 w-3.5" />,
+    },
+    {
+      key: 'isHeroMobile',
+      label: 'Mobile Hero',
+      group: 'hero',
+      icon: <Smartphone className="h-3.5 w-3.5" />,
+    },
+  ];
+
+  const renderGroup = (title: string, group: 'section' | 'hero') => (
+    <div className="space-y-2">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#D8C78E]/85">
+        {title}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {options
+          .filter((option) => option.group === group)
+          .map((option) => {
+            const active = value[option.key];
+            return (
+              <label
+                key={option.key}
+                className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  active
+                    ? 'border-[#D8C78E] bg-[#C5B378]/20 text-[#F4E8C1]'
+                    : 'border-[#C5B378]/25 bg-[#092E2B] text-[#E6ECEB]/70 hover:border-[#C5B378]/50 hover:text-white'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={active}
+                  onChange={(e) => onChange({ [option.key]: e.target.checked })}
+                  className="h-3.5 w-3.5 accent-[#C5B378] rounded"
+                />
+                {option.icon}
+                <span>{option.label}</span>
+              </label>
+            );
+          })}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="grid grid-cols-1 gap-4 rounded-md border border-[#C5B378]/25 bg-[#072421]/75 p-3.5 sm:grid-cols-2">
+      {renderGroup('Display In Section', 'section')}
+      {renderGroup('Feature in Hero Carousel', 'hero')}
+    </div>
+  );
 }
 
 export function AdminGalleryModule() {
@@ -92,7 +206,14 @@ export function AdminGalleryModule() {
     folder: string;
   } | null>(null);
   const [shootNotes, setShootNotes] = useState('');
-  const [isHeroFeatured, setIsHeroFeatured] = useState(false);
+  const [placement, setPlacement] = useState<PlacementState>({
+    showInStories: true,
+    showInShowcase: true,
+    showInFilmstrip: true,
+    showInAbout: false,
+    isHeroDesktop: false,
+    isHeroMobile: false,
+  });
   const [aspect, setAspect] = useState<PortfolioAspect>('standard');
   const [desktopCrop, setDesktopCrop] = useState<ImageCropConfig>({ ...DEFAULT_IMAGE_CROP });
   const [mobileCrop, setMobileCrop] = useState<ImageCropConfig>({ ...DEFAULT_IMAGE_CROP });
@@ -114,6 +235,11 @@ export function AdminGalleryModule() {
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [busyImageId, setBusyImageId] = useState<string | null>(null);
+  const [adminSearch, setAdminSearch] = useState('');
+  const [adminSectionFilter, setAdminSectionFilter] = useState<
+    'all' | 'stories' | 'showcase' | 'filmstrip' | 'hero' | 'about'
+  >('all');
+  const [adminVisibleLimit, setAdminVisibleLimit] = useState(12);
   const [isKeyPanelOpen, setIsKeyPanelOpen] = useState(false);
   const [aiKeyStatus, setAiKeyStatus] = useState<{
     hasOverride: boolean;
@@ -240,6 +366,14 @@ export function AdminGalleryModule() {
   const [editAspect, setEditAspect] = useState<PortfolioAspect>('standard');
   const [editDesktopCrop, setEditDesktopCrop] = useState<ImageCropConfig>({ ...DEFAULT_IMAGE_CROP });
   const [editMobileCrop, setEditMobileCrop] = useState<ImageCropConfig>({ ...DEFAULT_IMAGE_CROP });
+  const [editPlacement, setEditPlacement] = useState<PlacementState>({
+    showInStories: true,
+    showInShowcase: true,
+    showInFilmstrip: true,
+    showInAbout: false,
+    isHeroDesktop: false,
+    isHeroMobile: false,
+  });
 
   const applyAiCaptionPatch = (patch: Partial<GeneratedCaptionResponse>) => {
     if (patch.title) setTitle(patch.title);
@@ -260,7 +394,12 @@ export function AdminGalleryModule() {
       setShootNotes(patch.shootNotes);
     }
     if (typeof patch.featureInHero === 'boolean') {
-      setIsHeroFeatured(patch.featureInHero);
+      const nextHero = patch.featureInHero;
+      setPlacement((prev) => ({
+        ...prev,
+        isHeroDesktop: nextHero,
+        isHeroMobile: nextHero,
+      }));
     }
   };
 
@@ -566,7 +705,13 @@ export function AdminGalleryModule() {
           'Captured by GK Studios documentary team with natural color grading.',
         exif: '',
         dateLabel: '',
-        isHeroFeatured,
+        isHeroFeatured: placement.isHeroDesktop || placement.isHeroMobile,
+        isHeroDesktop: placement.isHeroDesktop,
+        isHeroMobile: placement.isHeroMobile,
+        showInStories: placement.showInStories,
+        showInShowcase: placement.showInShowcase,
+        showInFilmstrip: placement.showInFilmstrip,
+        showInAbout: placement.showInAbout,
         isVisible: true,
         aspect,
         desktopCrop,
@@ -582,7 +727,14 @@ export function AdminGalleryModule() {
       setUploadedImage(null);
       setShootNotes('');
       setAspect('standard');
-      setIsHeroFeatured(false);
+      setPlacement({
+        showInStories: true,
+        showInShowcase: true,
+        showInFilmstrip: true,
+        showInAbout: false,
+        isHeroDesktop: false,
+        isHeroMobile: false,
+      });
       setDesktopCrop({ ...DEFAULT_IMAGE_CROP });
       setMobileCrop({ ...DEFAULT_IMAGE_CROP });
       clearStagedFile();
@@ -594,6 +746,7 @@ export function AdminGalleryModule() {
   };
 
   const openEditModal = (item: PortfolioItem) => {
+    const resolvedPlacement = resolveImagePlacement(item);
     setEditingItem(item);
     setEditTitle(item.title);
     const matchedEvent =
@@ -610,6 +763,14 @@ export function AdminGalleryModule() {
     );
     setEditDesktopCrop(resolveImageCrop(item.desktopCrop));
     setEditMobileCrop(resolveImageCrop(item.mobileCrop));
+    setEditPlacement({
+      showInStories: resolvedPlacement.showInStories,
+      showInShowcase: resolvedPlacement.showInShowcase,
+      showInFilmstrip: resolvedPlacement.showInFilmstrip,
+      showInAbout: resolvedPlacement.showInAbout,
+      isHeroDesktop: resolvedPlacement.isHeroDesktop,
+      isHeroMobile: resolvedPlacement.isHeroMobile,
+    });
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -636,8 +797,15 @@ export function AdminGalleryModule() {
         aspect: editAspect,
         desktopCrop: editDesktopCrop,
         mobileCrop: editMobileCrop,
+        showInStories: editPlacement.showInStories,
+        showInShowcase: editPlacement.showInShowcase,
+        showInFilmstrip: editPlacement.showInFilmstrip,
+        showInAbout: editPlacement.showInAbout,
+        isHeroDesktop: editPlacement.isHeroDesktop,
+        isHeroMobile: editPlacement.isHeroMobile,
+        isHeroFeatured: editPlacement.isHeroDesktop || editPlacement.isHeroMobile,
       });
-      toast.success('Portfolio caption and metadata updated.');
+      toast.success('Portfolio details, placement & screen crop updated.');
       setEditingItem(null);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to update photograph.');
@@ -648,22 +816,46 @@ export function AdminGalleryModule() {
 
   const handleToggleImage = async (
     item: PortfolioItem,
-    field: 'isHeroFeatured' | 'isVisible'
+    field:
+      | 'isHeroDesktop'
+      | 'isHeroMobile'
+      | 'showInStories'
+      | 'showInShowcase'
+      | 'showInFilmstrip'
+      | 'showInAbout'
+      | 'isVisible'
   ) => {
     if (busyImageId) return;
     setBusyImageId(item.id);
+    const current = resolveImagePlacement(item);
     try {
-      await updatePortfolioItem(
-        item.id,
-        field === 'isHeroFeatured'
-          ? { isHeroFeatured: !item.isHeroFeatured }
-          : { isVisible: !item.isVisible }
-      );
-      if (field === 'isHeroFeatured') {
-        toast.success(item.isHeroFeatured ? 'Removed from Hero carousel.' : 'Featured in Hero carousel.');
-      } else {
-        toast.info(item.isVisible ? 'Hidden from public gallery.' : 'Visible in public gallery.');
+      if (field === 'isVisible') {
+        await updatePortfolioItem(item.id, { isVisible: !item.isVisible });
+        toast.info(item.isVisible ? 'Hidden from public site.' : 'Visible on public site.');
+        return;
       }
+
+      const nextValue = !current[field];
+      const patch: Partial<PortfolioItem> = { [field]: nextValue };
+      if (field === 'isHeroDesktop' || field === 'isHeroMobile') {
+        const nextDesktop = field === 'isHeroDesktop' ? nextValue : current.isHeroDesktop;
+        const nextMobile = field === 'isHeroMobile' ? nextValue : current.isHeroMobile;
+        patch.isHeroDesktop = nextDesktop;
+        patch.isHeroMobile = nextMobile;
+        patch.isHeroFeatured = nextDesktop || nextMobile;
+      }
+
+      await updatePortfolioItem(item.id, patch);
+
+      const labelMap = {
+        isHeroDesktop: nextValue ? 'Featured on Desktop Hero.' : 'Removed from Desktop Hero.',
+        isHeroMobile: nextValue ? 'Featured on Mobile Hero.' : 'Removed from Mobile Hero.',
+        showInStories: nextValue ? 'Enabled in Stories section.' : 'Hidden from Stories section.',
+        showInShowcase: nextValue ? 'Enabled in 3D Stack Showcase.' : 'Hidden from 3D Stack Showcase.',
+        showInFilmstrip: nextValue ? 'Enabled in Cinema Filmstrip.' : 'Hidden from Cinema Filmstrip.',
+        showInAbout: nextValue ? 'Set as the About Section photograph.' : 'Cleared from About Section.',
+      } as const;
+      toast.success(labelMap[field]);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not update gallery image.');
     } finally {
@@ -1141,17 +1333,12 @@ export function AdminGalleryModule() {
               aspect={aspect}
             />
 
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-t border-[#C5B378]/15 pt-4">
-              <label className="inline-flex items-center gap-2.5 text-sm text-white cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isHeroFeatured}
-                  onChange={(e) => setIsHeroFeatured(e.target.checked)}
-                  className="h-4 w-4 accent-[#C5B378] rounded"
-                />
-                <span>Feature this photo in the live Hero Carousel</span>
-              </label>
+            <PlacementControls
+              value={placement}
+              onChange={(patch) => setPlacement((prev) => ({ ...prev, ...patch }))}
+            />
 
+            <div className="flex justify-end border-t border-[#C5B378]/15 pt-4">
               <Button
                 type="submit"
                 disabled={isSubmitting || isUploadingImage || isCompressingImage}
@@ -1187,26 +1374,169 @@ export function AdminGalleryModule() {
           No gallery images have been added yet.
         </Card>
       ) : (
+      (() => {
+        const query = adminSearch.trim().toLowerCase();
+        const filteredAdminPortfolio = portfolio.filter((item) => {
+          const itemPlacement = resolveImagePlacement(item);
+          if (adminSectionFilter === 'stories' && !itemPlacement.showInStories) return false;
+          if (adminSectionFilter === 'showcase' && !itemPlacement.showInShowcase) return false;
+          if (adminSectionFilter === 'filmstrip' && !itemPlacement.showInFilmstrip) return false;
+          if (adminSectionFilter === 'about' && !itemPlacement.showInAbout) return false;
+          if (
+            adminSectionFilter === 'hero' &&
+            !itemPlacement.isHeroDesktop &&
+            !itemPlacement.isHeroMobile
+          ) {
+            return false;
+          }
+          if (!query) return true;
+          const eventName = (item.eventId && eventById.get(item.eventId)?.name) || '';
+          return (
+            item.title.toLowerCase().includes(query) ||
+            item.location.toLowerCase().includes(query) ||
+            item.category.toLowerCase().includes(query) ||
+            eventName.toLowerCase().includes(query)
+          );
+        });
+        const displayedAdminPortfolio = filteredAdminPortfolio.slice(0, adminVisibleLimit);
+        const remainingAdminCount = Math.max(
+          0,
+          filteredAdminPortfolio.length - displayedAdminPortfolio.length
+        );
+
+        return (
       <>
-      <p className="text-sm text-[#E6ECEB]/75">
-        Use the arrows to set the display order in the public gallery.
+      <div className="flex flex-col gap-3 rounded-lg border border-[#C5B378]/20 bg-[#0E423E]/70 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#D8C78E]/70" />
+          <input
+            type="search"
+            value={adminSearch}
+            onChange={(e) => {
+              setAdminSearch(e.target.value);
+              setAdminVisibleLimit(12);
+            }}
+            placeholder={`Search ${portfolio.length} gallery photos by title, venue, or event...`}
+            className="h-9 w-full rounded-md border border-[#C5B378]/30 bg-[#092E2B] pl-8 pr-3 text-xs text-white placeholder:text-[#E6ECEB]/45 focus:border-[#D8C78E] focus:outline-none"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {([
+            { id: 'all', label: `All (${portfolio.length})` },
+            { id: 'stories', label: 'Stories' },
+            { id: 'showcase', label: '3D Stack' },
+            { id: 'filmstrip', label: 'Filmstrip' },
+            { id: 'hero', label: 'Hero' },
+            { id: 'about', label: 'About' },
+          ] as const).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setAdminSectionFilter(tab.id);
+                setAdminVisibleLimit(12);
+              }}
+              className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                adminSectionFilter === tab.id
+                  ? 'border-[#D8C78E] bg-[#C5B378] text-[#072421] font-semibold'
+                  : 'border-[#C5B378]/25 bg-[#092E2B] text-[#E6ECEB]/75 hover:border-[#C5B378]/50 hover:text-white'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <p className="text-xs text-[#E6ECEB]/70">
+        Showing {displayedAdminPortfolio.length} of {filteredAdminPortfolio.length} photos · Use arrows to set display order.
       </p>
+
+      {displayedAdminPortfolio.length === 0 ? (
+        <Card className="bg-[#0E423E] p-8 text-center text-sm text-[#E6ECEB]/75">
+          No gallery photos match your current filter.
+        </Card>
+      ) : (
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-        {portfolio.map((item, index) => (
+        {displayedAdminPortfolio.map((item) => {
+          const portfolioIndex = portfolio.findIndex((entry) => entry.id === item.id);
+          const itemPlacement = resolveImagePlacement(item);
+          const placementPills: Array<{
+            field:
+              | 'showInStories'
+              | 'showInShowcase'
+              | 'showInFilmstrip'
+              | 'showInAbout'
+              | 'isHeroDesktop'
+              | 'isHeroMobile';
+            label: string;
+            active: boolean;
+            icon: React.ReactNode;
+            tone: 'section' | 'hero';
+          }> = [
+            {
+              field: 'showInStories',
+              label: 'Stories',
+              active: itemPlacement.showInStories,
+              icon: <BookOpen className="h-3 w-3" />,
+              tone: 'section',
+            },
+            {
+              field: 'showInShowcase',
+              label: '3D Stack Showcase',
+              active: itemPlacement.showInShowcase,
+              icon: <Layers className="h-3 w-3" />,
+              tone: 'section',
+            },
+            {
+              field: 'showInFilmstrip',
+              label: 'Cinema Filmstrip',
+              active: itemPlacement.showInFilmstrip,
+              icon: <Film className="h-3 w-3" />,
+              tone: 'section',
+            },
+            {
+              field: 'showInAbout',
+              label: 'About Photo',
+              active: itemPlacement.showInAbout,
+              icon: <UserCheck className="h-3 w-3" />,
+              tone: 'section',
+            },
+            {
+              field: 'isHeroDesktop',
+              label: 'Desktop Hero',
+              active: itemPlacement.isHeroDesktop,
+              icon: <Monitor className="h-3 w-3" />,
+              tone: 'hero',
+            },
+            {
+              field: 'isHeroMobile',
+              label: 'Mobile Hero',
+              active: itemPlacement.isHeroMobile,
+              icon: <Smartphone className="h-3 w-3" />,
+              tone: 'hero',
+            },
+          ];
+
+          return (
           <Card
             key={item.id}
-            className={`overflow-hidden flex flex-col justify-between ${
+            className={`content-auto-card overflow-hidden flex flex-col justify-between ${
               item.isVisible ? 'bg-[#0E423E]' : 'bg-[#072421] opacity-75'
             }`}
           >
             <div>
               <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#041715]">
                 <Image
+                  loader={studioImageLoader}
                   src={item.imageUrl}
                   alt={item.title}
                   fill
+                  loading="lazy"
+                  decoding="async"
                   sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                  quality={100}
+                  quality={85}
                   placeholder="blur"
                   blurDataURL={SHIMMER_BLUR_DATA_URL}
                   style={getResponsiveCropStyle(item)}
@@ -1230,22 +1560,30 @@ export function AdminGalleryModule() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#C5B378]/15 px-4 py-3 bg-[#092E2B]/50">
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void handleToggleImage(item, 'isHeroFeatured')}
-                  disabled={Boolean(busyImageId)}
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium border transition-colors cursor-pointer ${
-                    item.isHeroFeatured
-                      ? 'border-[#D8C78E] bg-[#C5B378] text-[#072421] font-semibold'
-                      : 'border-[#C5B378]/25 text-[#E6ECEB]/80 hover:text-white'
-                  }`}
-                >
-                  <Star className="h-3.5 w-3.5" />
-                  {item.isHeroFeatured ? 'Hero Featured' : 'Feature'}
-                </button>
+            <div className="space-y-2.5 border-t border-[#C5B378]/15 px-4 py-3 bg-[#092E2B]/50">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {placementPills.map((pill) => (
+                  <button
+                    key={pill.field}
+                    type="button"
+                    onClick={() => void handleToggleImage(item, pill.field)}
+                    disabled={Boolean(busyImageId)}
+                    title={`Toggle ${pill.label}`}
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium border transition-colors cursor-pointer ${
+                      pill.active
+                        ? pill.tone === 'hero'
+                          ? 'border-[#D8C78E] bg-[#C5B378] text-[#072421] font-semibold'
+                          : 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200 font-semibold'
+                        : 'border-[#C5B378]/20 bg-[#072421]/60 text-[#E6ECEB]/55 hover:border-[#C5B378]/45 hover:text-white'
+                    }`}
+                  >
+                    {pill.icon}
+                    <span>{pill.label}</span>
+                  </button>
+                ))}
+              </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#C5B378]/10">
                 <button
                   type="button"
                   onClick={() => void handleToggleImage(item, 'isVisible')}
@@ -1264,59 +1602,91 @@ export function AdminGalleryModule() {
                     </>
                   )}
                 </button>
-              </div>
 
-              <div className="flex items-center gap-1">
-                <span
-                  aria-label={`Gallery position ${index + 1}`}
-                  className="mr-1 font-mono text-xs text-[#D8C78E]"
-                >
-                  {String(index + 1).padStart(2, '0')}
-                </span>
-                <button
-                  type="button"
-                  aria-label={`Move ${item.title} earlier`}
-                  title="Move earlier"
-                  onClick={() => void moveImage(index, -1)}
-                  disabled={Boolean(busyImageId) || index === 0}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#C5B378]/25 text-[#E6ECEB] hover:border-[#D8C78E] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <ArrowUp className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Move ${item.title} later`}
-                  title="Move later"
-                  onClick={() => void moveImage(index, 1)}
-                  disabled={Boolean(busyImageId) || index === portfolio.length - 1}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#C5B378]/25 text-[#E6ECEB] hover:border-[#D8C78E] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <ArrowDown className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Edit photo caption"
-                  onClick={() => openEditModal(item)}
-                  disabled={Boolean(busyImageId)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#C5B378]/25 text-[#E6ECEB] hover:border-[#D8C78E] hover:text-white cursor-pointer"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Delete photo"
-                  onClick={() => void handleDeleteImage(item)}
-                  disabled={Boolean(busyImageId)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-red-400/25 text-red-300 hover:bg-red-900/40 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex items-center gap-1">
+                  <span
+                    aria-label={`Gallery position ${portfolioIndex + 1}`}
+                    className="mr-1 font-mono text-xs text-[#D8C78E]"
+                  >
+                    {String(portfolioIndex + 1).padStart(2, '0')}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Move ${item.title} earlier`}
+                    title="Move earlier"
+                    onClick={() => void moveImage(portfolioIndex, -1)}
+                    disabled={Boolean(busyImageId) || portfolioIndex <= 0}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#C5B378]/25 text-[#E6ECEB] hover:border-[#D8C78E] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Move ${item.title} later`}
+                    title="Move later"
+                    onClick={() => void moveImage(portfolioIndex, 1)}
+                    disabled={
+                      Boolean(busyImageId) ||
+                      portfolioIndex === -1 ||
+                      portfolioIndex === portfolio.length - 1
+                    }
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#C5B378]/25 text-[#E6ECEB] hover:border-[#D8C78E] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Edit photo caption"
+                    onClick={() => openEditModal(item)}
+                    disabled={Boolean(busyImageId)}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#C5B378]/25 text-[#E6ECEB] hover:border-[#D8C78E] hover:text-white cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Delete photo"
+                    onClick={() => void handleDeleteImage(item)}
+                    disabled={Boolean(busyImageId)}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-red-400/25 text-red-300 hover:bg-red-900/40 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
             </div>
           </Card>
-        ))}
+          );
+        })}
       </div>
+      )}
+
+      {remainingAdminCount > 0 && (
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setAdminVisibleLimit((prev) => prev + 12)}
+          >
+            Load More Photos ({remainingAdminCount} remaining)
+          </Button>
+          {remainingAdminCount > 12 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setAdminVisibleLimit(filteredAdminPortfolio.length)}
+              className="text-xs text-[#E6ECEB]/75 hover:text-white"
+            >
+              Show All ({filteredAdminPortfolio.length})
+            </Button>
+          )}
+        </div>
+      )}
       </>
+        );
+      })()
       )}
 
       {/* Edit Caption & Responsive Crop Dialog */}
@@ -1390,6 +1760,11 @@ export function AdminGalleryModule() {
                 aspect={editAspect}
               />
             )}
+
+            <PlacementControls
+              value={editPlacement}
+              onChange={(patch) => setEditPlacement((prev) => ({ ...prev, ...patch }))}
+            />
 
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-[#D8C78E]">Shoot Notes</label>

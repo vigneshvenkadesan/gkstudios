@@ -1,3 +1,6 @@
+import type { ShowcaseSectionSlot } from '@/src/lib/imagePlacement';
+export type { ShowcaseSectionSlot };
+
 export type CoreEventCategory =
   | 'Weddings'
   | 'Traditional Ceremonies'
@@ -322,6 +325,13 @@ export interface PortfolioItem {
   exif: string;
   dateLabel: string;
   isHeroFeatured: boolean;
+  isHeroDesktop?: boolean;
+  isHeroMobile?: boolean;
+  showInStories?: boolean;
+  showInShowcase?: boolean;
+  showInFilmstrip?: boolean;
+  showInAbout?: boolean;
+  showcaseSlot?: ShowcaseSectionSlot;
   isVisible: boolean;
   aspect?: 'wide' | 'standard' | 'tall';
   desktopCrop?: ImageCropConfig;

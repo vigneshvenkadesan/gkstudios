@@ -15,8 +15,9 @@ import { MandalaCorner } from '@/src/components/MandalaAccents';
 import { Button } from '@/src/components/ui/button';
 import { usePublicPreferences } from '@/src/context/PublicPreferencesContext';
 import { localizePortfolioText, translate } from '@/src/i18n/translations';
-import { SHIMMER_BLUR_DATA_URL, preloadImage } from '@/src/lib/imageBlur';
+import { SHIMMER_BLUR_DATA_URL, preloadImage, studioImageLoader } from '@/src/lib/imageBlur';
 import { getResponsiveCropStyle } from '@/src/lib/imageCrop';
+import { resolveImagePlacement } from '@/src/lib/imagePlacement';
 
 interface HeroSectionProps {
   onViewPackages: () => void;
@@ -29,12 +30,37 @@ export function HeroSection({ onViewPackages, onExploreWork, onHeroReady }: Hero
   const { locale } = usePublicPreferences();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const prefersReducedMotion = useReducedMotion();
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(max-width: 767px)');
+    const syncViewport = () => setIsMobileViewport(media.matches);
+    syncViewport();
+    media.addEventListener('change', syncViewport);
+    return () => media.removeEventListener('change', syncViewport);
+  }, []);
 
   const uniquePortfolio = Array.from(
     new Map(portfolio.map((item) => [item.id, item])).values()
   );
-  const featuredSlides = uniquePortfolio.filter((item) => item.isVisible && item.isHeroFeatured);
-  const slides = featuredSlides.length > 0 ? featuredSlides : uniquePortfolio.filter((p) => p.isVisible);
+  const visiblePortfolio = uniquePortfolio.filter((item) => item.isVisible);
+  const desktopHeroSlides = visiblePortfolio.filter(
+    (item) => resolveImagePlacement(item).isHeroDesktop
+  );
+  const mobileHeroSlides = visiblePortfolio.filter(
+    (item) => resolveImagePlacement(item).isHeroMobile
+  );
+
+  const featuredSlides =
+    isMobileViewport === true
+      ? mobileHeroSlides.length > 0
+        ? mobileHeroSlides
+        : desktopHeroSlides
+      : desktopHeroSlides.length > 0
+        ? desktopHeroSlides
+        : mobileHeroSlides;
+  const slides = featuredSlides.length > 0 ? featuredSlides : visiblePortfolio;
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
@@ -66,7 +92,7 @@ export function HeroSection({ onViewPackages, onExploreWork, onHeroReady }: Hero
       const nextSlide = slides[(currentIndex + 1) % slides.length];
       if (nextSlide?.imageUrl) {
         const targetWidth = typeof window !== 'undefined' && window.innerWidth < 768 ? 828 : 1920;
-        preloadImage(nextSlide.imageUrl, targetWidth, 90);
+        preloadImage(nextSlide.imageUrl, targetWidth, 92);
       }
     }
   }, [activeLoaded, currentIndex, slides]);
@@ -110,13 +136,14 @@ export function HeroSection({ onViewPackages, onExploreWork, onHeroReady }: Hero
               className="absolute inset-0"
             >
               <Image
+                loader={studioImageLoader}
                 src={activeSlide.imageUrl}
                 alt={activeSlideTitle}
                 fill
                 priority
                 fetchPriority={currentIndex === 0 ? 'high' : 'auto'}
                 sizes="100vw"
-                quality={90}
+                quality={92}
                 placeholder="blur"
                 blurDataURL={SHIMMER_BLUR_DATA_URL}
                 onLoad={() => {
@@ -171,6 +198,7 @@ export function HeroSection({ onViewPackages, onExploreWork, onHeroReady }: Hero
               transition={{ duration: 0.75, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
               className="font-serif text-5xl sm:text-6xl md:text-7xl lg:text-[6.25rem] font-semibold tracking-[-0.025em] text-white leading-[0.98] [text-shadow:0_2px_16px_rgba(0,0,0,0.35)]"
             >
+              
               <svg
                 aria-hidden="true"
                 width="0.7em"
