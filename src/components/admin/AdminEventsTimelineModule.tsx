@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Circle,
   IndianRupee,
-  Plus,
   Search,
   Trash2,
   FileText,
@@ -512,10 +511,6 @@ export function AdminEventsTimelineModule() {
             />
           </div>
 
-          <Button type="button" onClick={() => setCreateModalOpen(true)}>
-            <Plus className="h-4 w-4" />
-            New project
-          </Button>
         </div>
       </div>
 
