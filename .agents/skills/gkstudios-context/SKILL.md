@@ -44,6 +44,7 @@ src/app/
   api/
     studio/                        Combined studio state
     bookings/                      Inquiry CRUD and booking actions
+    contacts/                      Admin contacts, status changes, calendar import
     schedule/                      Calendar upsert/delete
     events/                        Event catalog CRUD and production project actions
     services/                      Master service pricing
@@ -86,6 +87,7 @@ MongoDB collection names and Mongoose models:
 |---|---|---|
 | `booking_requests` | `BookingRequest` | Leads, inquiries, booking snapshots |
 | `calendar_schedule` | `CalendarSchedule` | Booked/limited schedule entries |
+| `contacts` | Native MongoDB collection | Admin contact records synced from inquiries and calendar bookings |
 | `event_projects` | `EventProject` | Delivery stages, financials, embedded payments |
 | `bills` | `Bill` | Generated historical bill snapshots |
 | `events` | `StudioEvent` | Event catalog and event ordering |
@@ -439,6 +441,11 @@ The public `/api/bookings` POST route forwards `durationTier`, `optedServices`, 
 |---|---|---|
 | GET | `/api/studio` | Combined studio state |
 | POST | `/api/bookings` | Create inquiry/lead |
+| GET | `/api/contacts` | Admin contacts list with search, filters, and pagination |
+| GET | `/api/contacts/stats` | Admin contacts summary counts and event options |
+| GET | `/api/contacts/[id]` | Admin contact details |
+| PATCH | `/api/contacts/[id]/status` | Update admin contact status |
+| POST | `/api/contacts/import-calendar` | Idempotently import historic customer bookings from the calendar |
 | PATCH | `/api/bookings/[id]` | Status update or process/confirm booking |
 | POST | `/api/bookings/[id]/proposal` | Admin-only stable proposal-token creation |
 | GET/PATCH | `/api/proposals/[token]` | Read a single shared proposal; client resubmission or admin-only save |
@@ -460,6 +467,8 @@ The public `/api/bookings` POST route forwards `durationTier`, `optedServices`, 
 | PATCH/DELETE | `/api/portfolio/[id]` | Update/delete portfolio item |
 
 Mutating schedule, payment, event-project, package, service, and package-reorder routes, booking status/process actions, and proposal-token creation require a valid signed `gk_admin_session` cookie. The cookie is issued only after a valid six-digit `ADMIN_PIN` and expires after 12 hours. Configure `ADMIN_SESSION_SECRET` with a random value of at least 32 characters. On `/api/proposals/[token]`, client PATCH requests can only save an unapproved `proposalDraft`; admin PATCH requests require that cookie and commit the reviewed proposal to the inquiry.
+
+The existing `contacts` collection is the Contacts dashboard's single source of truth. New inquiry and calendar booking writes upsert contacts; the admin-only calendar import safely skips non-customer blocks and avoids duplicates by booking or calendar-entry ID.
 
 ## 6. UI and Development Conventions
 

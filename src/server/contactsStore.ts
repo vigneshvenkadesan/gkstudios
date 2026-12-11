@@ -6,10 +6,16 @@ import {
   type ContactsListResponse,
   type ContactsStats,
   type BookingRequest,
+  type CalendarDayEntry,
 } from '@/src/types/studio';
-import { getContactsCollection } from '@/src/server/mongodb';
+import {
+  getBookingModel,
+  getCalendarScheduleModel,
+  getContactsCollection,
+  getContactsCollectionForWrite,
+} from '@/src/server/mongodb';
 
-type ContactsCollection = NonNullable<Awaited<ReturnType<typeof getContactsCollection>>>;
+type ContactsCollection = NonNullable<Awaited<ReturnType<typeof getContactsCollectionForWrite>>>;
 type ContactFilter = Parameters<ContactsCollection['find']>[0];
 type ContactDocument = Record<string, unknown>;
 
@@ -26,9 +32,23 @@ const CANCELLATION_STATUSES = ['Cancelled', 'Canceled', 'Declined'].map(
 
 export class ContactsUnavailableError extends Error {
   constructor() {
-    super('MongoDB contacts collection is unavailable.');
+    super('MongoDB contacts storage is unavailable.');
     this.name = 'ContactsUnavailableError';
   }
+}
+
+export class CalendarScheduleUnavailableError extends Error {
+  constructor() {
+    super('MongoDB calendar schedule is unavailable.');
+    this.name = 'CalendarScheduleUnavailableError';
+  }
+}
+
+export interface CalendarContactsImportResult {
+  imported: number;
+  alreadyExists: number;
+  skipped: number;
+  total: number;
 }
 
 export interface ContactListFilters {
@@ -235,7 +255,8 @@ function normalizeContact(record: ContactDocument): AdminContactRecord {
   const rawDate = CONTACT_DATE_FIELDS.map((field) => record[field]).find(Boolean);
   const createdAt =
     firstString(record, ['createdAt', 'created_at', 'submittedAt', 'createdOn']) ||
-    (record._id &&
+    (record.source !== 'calendar_import' &&
+    record._id &&
     typeof record._id === 'object' &&
     'getTimestamp' in record._id &&
     typeof record._id.getTimestamp === 'function'
@@ -278,6 +299,12 @@ function normalizeContact(record: ContactDocument): AdminContactRecord {
 
 async function requireContactsCollection(): Promise<ContactsCollection> {
   const collection = await getContactsCollection();
+  if (!collection) throw new ContactsUnavailableError();
+  return collection;
+}
+
+async function requireContactsCollectionForWrite(): Promise<ContactsCollection> {
+  const collection = await getContactsCollectionForWrite();
   if (!collection) throw new ContactsUnavailableError();
   return collection;
 }
@@ -393,7 +420,7 @@ export async function getContactStats(): Promise<ContactsStats> {
 }
 
 export async function syncBookingToContact(booking: BookingRequest): Promise<void> {
-  const collection = await requireContactsCollection();
+  const collection = await requireContactsCollectionForWrite();
   const now = new Date().toISOString();
   const bookingStatus = statusAsContactStatus(booking.status);
   await collection.updateOne(
@@ -420,6 +447,163 @@ export async function syncBookingToContact(booking: BookingRequest): Promise<voi
     },
     { upsert: true }
   );
+}
+
+function isCustomerCalendarEntry(entry: CalendarDayEntry): boolean {
+  const eventType = entry.eventType?.trim().toLowerCase() || '';
+  const title = entry.title?.trim().toLowerCase() || '';
+  return (
+    (entry.status === 'Booked' || entry.status === 'Limited') &&
+    eventType !== 'studio maintenance' &&
+    eventType !== 'muhurtham rush' &&
+    !title.includes('maintenance') &&
+    Boolean(entry.phone?.trim() || entry.clientName?.trim())
+  );
+}
+
+function buildCalendarContactRecord(
+  entry: CalendarDayEntry,
+  source: 'calendar' | 'calendar_import',
+  linkedBooking?: { email: string; createdAt: string }
+) {
+  const rawEntry = entry as CalendarDayEntry & ContactDocument;
+  const title = firstString(rawEntry, ['title']);
+  const createdAt =
+    linkedBooking?.createdAt ||
+    firstString(rawEntry, ['createdAt']) ||
+    (rawEntry._id &&
+    typeof rawEntry._id === 'object' &&
+    'getTimestamp' in rawEntry._id &&
+    typeof rawEntry._id.getTimestamp === 'function'
+      ? rawEntry._id.getTimestamp().toISOString()
+      : '');
+
+  return {
+    ...(entry.bookingId ? { bookingId: entry.bookingId } : {}),
+    name: firstString(rawEntry, ['clientName']) || title || 'Unnamed contact',
+    phone: firstString(rawEntry, ['phone']),
+    email: linkedBooking?.email || '',
+    bookedEvent: firstString(rawEntry, ['eventType']) || 'Event',
+    eventDate: firstString(rawEntry, ['date']),
+    eventSubtype: firstString(rawEntry, ['eventSubtype', 'subtype']),
+    status: entry.status === 'Booked' ? 'Confirmed' : 'Contacted',
+    ...(createdAt ? { createdAt } : {}),
+    venue: firstString(rawEntry, ['venue']),
+    message: firstString(rawEntry, ['notes']),
+    packageName: firstString(rawEntry, ['packageName']),
+    quotedAmount: entry.totalPackageAmount || entry.totalAmount || 0,
+    eventTime: firstString(rawEntry, ['time']),
+    endDate: firstString(rawEntry, ['endDate']),
+    requestedServices: Array.isArray(entry.requestedServices) ? entry.requestedServices : [],
+    source,
+  };
+}
+
+function calendarContactIdentity(entry: CalendarDayEntry): ContactFilter {
+  return entry.bookingId
+    ? {
+        $or: [
+          { bookingId: entry.bookingId },
+          { calendarEntryId: entry.id },
+        ],
+      }
+    : { calendarEntryId: entry.id };
+}
+
+async function saveCalendarContact(
+  contacts: ContactsCollection,
+  entry: CalendarDayEntry,
+  source: 'calendar' | 'calendar_import',
+  linkedBooking?: { email: string; createdAt: string }
+) {
+  if (!entry.id || !isCustomerCalendarEntry(entry)) return null;
+
+  const result = await contacts.updateOne(
+    calendarContactIdentity(entry),
+    {
+      $set: { calendarEntryId: entry.id },
+      $setOnInsert: buildCalendarContactRecord(entry, source, linkedBooking),
+    },
+    { upsert: true }
+  );
+  return result.upsertedCount > 0;
+}
+
+export async function syncCalendarEntryToContact(entry: CalendarDayEntry): Promise<void> {
+  if (!entry.id || !isCustomerCalendarEntry(entry)) return;
+  const [contacts, bookingModel] = await Promise.all([
+    requireContactsCollectionForWrite(),
+    getBookingModel(),
+  ]);
+  const booking = entry.bookingId && bookingModel
+    ? await bookingModel
+        .findOne({ id: entry.bookingId })
+        .select('email createdAt')
+        .lean()
+        .exec()
+    : null;
+
+  await saveCalendarContact(
+    contacts,
+    entry,
+    'calendar',
+    booking
+      ? { email: booking.email || '', createdAt: booking.createdAt || '' }
+      : undefined
+  );
+}
+
+export async function importCalendarContacts(): Promise<CalendarContactsImportResult> {
+  const [contacts, schedule, bookingModel] = await Promise.all([
+    requireContactsCollectionForWrite(),
+    getCalendarScheduleModel(),
+    getBookingModel(),
+  ]);
+  if (!schedule) throw new CalendarScheduleUnavailableError();
+
+  const entries = await schedule
+    .find({ status: { $in: ['Booked', 'Limited'] } })
+    .lean()
+    .exec();
+  const bookingIds = Array.from(
+    new Set(entries.map((entry) => entry.bookingId).filter((id): id is string => Boolean(id)))
+  );
+  const linkedBookings =
+    bookingModel && bookingIds.length
+      ? await bookingModel
+          .find({ id: { $in: bookingIds } })
+          .select('id email createdAt')
+          .lean()
+          .exec()
+      : [];
+  const bookingById = new Map(
+    linkedBookings.map((booking) => [
+      booking.id,
+      { email: booking.email || '', createdAt: booking.createdAt || '' },
+    ])
+  );
+
+  let imported = 0;
+  let alreadyExists = 0;
+  let skipped = 0;
+
+  for (const entry of entries) {
+    const calendarEntry = entry as CalendarDayEntry;
+    const linkedBooking = calendarEntry.bookingId
+      ? bookingById.get(calendarEntry.bookingId)
+      : undefined;
+    const result = await saveCalendarContact(
+      contacts,
+      calendarEntry,
+      'calendar_import',
+      linkedBooking
+    );
+    if (result === null) skipped += 1;
+    else if (result) imported += 1;
+    else alreadyExists += 1;
+  }
+
+  return { imported, alreadyExists, skipped, total: entries.length };
 }
 
 export function isContactStatus(value: string): value is ContactStatus {

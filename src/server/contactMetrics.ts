@@ -12,7 +12,9 @@ export type ContactMetricOperation =
   | 'detail'
   | 'status_update'
   | 'stats'
-  | 'booking_sync';
+  | 'booking_sync'
+  | 'calendar_sync'
+  | 'calendar_import';
 
 export function recordContactMetrics(
   operation: ContactMetricOperation,

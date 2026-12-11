@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
+import { randomUUID } from 'node:crypto';
 import { isAuthorizedAdmin } from '@/src/server/adminAuth';
+import { syncCalendarEntryToContact } from '@/src/server/contactsStore';
+import { recordContactMetrics, type ContactMetricOutcome } from '@/src/server/contactMetrics';
 import {
   removeCalendarEntryOnServer,
   upsertCalendarEntryOnServer,
@@ -32,8 +35,29 @@ export async function PUT(request: Request) {
         { status: 400 }
       );
     }
-    const state = await upsertCalendarEntryOnServer(entry);
-    return NextResponse.json(state);
+    const normalizedEntry = {
+      ...entry,
+      id: entry.id || `cal-${randomUUID()}`,
+    };
+    const state = await upsertCalendarEntryOnServer(normalizedEntry);
+    let contactSyncWarning: string | undefined;
+    let contactSyncOutcome: ContactMetricOutcome = 'success';
+    const contactSyncStartedAt = performance.now();
+    try {
+      await syncCalendarEntryToContact(normalizedEntry);
+    } catch (error) {
+      contactSyncOutcome = 'error';
+      contactSyncWarning =
+        'The calendar entry was saved, but syncing it to Contacts failed. Please review the Contacts dashboard.';
+      console.error('Calendar entry saved but contact sync failed:', error);
+    } finally {
+      recordContactMetrics('calendar_sync', contactSyncStartedAt, contactSyncOutcome);
+    }
+
+    return NextResponse.json({
+      ...state,
+      ...(contactSyncWarning ? { contactSyncWarning } : {}),
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to update schedule';
     return NextResponse.json({ error: message }, { status: 400 });

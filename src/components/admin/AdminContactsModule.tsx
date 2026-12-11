@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   CalendarDays,
+  CalendarPlus,
   CalendarRange,
   Check,
   ChevronLeft,
@@ -122,6 +123,7 @@ export function AdminContactsModule() {
   const [selectedContact, setSelectedContact] = useState<AdminContactRecord | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [isSavingStatus, setIsSavingStatus] = useState(false);
+  const [isImportingCalendar, setIsImportingCalendar] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
 
   useEffect(() => {
@@ -255,6 +257,34 @@ export function AdminContactsModule() {
     setPage(1);
   };
 
+  const importCalendarHistory = async () => {
+    setIsImportingCalendar(true);
+    try {
+      const response = await fetch('/api/contacts/import-calendar', {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const result = (await response.json()) as {
+        imported?: number;
+        alreadyExists?: number;
+        skipped?: number;
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(result.error || 'Unable to import calendar history.');
+      }
+
+      setRefreshVersion((version) => version + 1);
+      toast.success(
+        `Imported ${result.imported ?? 0} calendar booking(s). ${result.alreadyExists ?? 0} already existed; ${result.skipped ?? 0} non-customer entries skipped.`
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to import calendar history.');
+    } finally {
+      setIsImportingCalendar(false);
+    }
+  };
+
   return (
     <section className="space-y-5 pb-8" aria-label="Contacts management">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -301,6 +331,16 @@ export function AdminContactsModule() {
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isImportingCalendar}
+                onClick={() => void importCalendarHistory()}
+                className="border-[#C5B378]/30 bg-[#C5B378]/10 text-[#F0D98F] hover:bg-[#C5B378]/20"
+              >
+                <CalendarPlus className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                {isImportingCalendar ? 'Importing…' : 'Import calendar history'}
+              </Button>
               {(['all', 'upcoming', 'past'] as const).map((value) => (
                 <button
                   key={value}

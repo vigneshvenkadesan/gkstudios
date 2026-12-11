@@ -225,11 +225,15 @@ export function StudioProvider({
   }, []);
 
   const upsertCalendarEntry = useCallback(async (entry: CalendarDayEntry) => {
-    const nextState = await requestJson<StudioState>('/api/schedule', {
+    const response = await requestJson<
+      StudioState & { contactSyncWarning?: string }
+    >('/api/schedule', {
       method: 'PUT',
       body: JSON.stringify(entry),
     });
+    const { contactSyncWarning, ...nextState } = response;
     setState(nextState);
+    if (contactSyncWarning) toast.warning(contactSyncWarning);
   }, []);
 
   const removeCalendarEntry = useCallback(

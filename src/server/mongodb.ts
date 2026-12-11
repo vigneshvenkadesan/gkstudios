@@ -488,10 +488,9 @@ export async function getContactsCollection() {
   if (!(await ensureMongoConnection())) return null;
 
   const database = mongoose.connection.db;
-  if (!database) return null;
+  return database ? database.collection<Document>('contacts') : null;
+}
 
-  const exists = await database
-    .listCollections({ name: 'contacts' }, { nameOnly: true })
-    .hasNext();
-  return exists ? database.collection<Document>('contacts') : null;
+export async function getContactsCollectionForWrite() {
+  return getContactsCollection();
 }
