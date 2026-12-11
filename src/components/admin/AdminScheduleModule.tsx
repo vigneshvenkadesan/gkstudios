@@ -26,6 +26,8 @@ import {
   BOOKING_SERVICE_OPTIONS,
   BookingServiceOption,
   CalendarDayEntry,
+  CUSTOM_PACKAGE_ID,
+  CUSTOM_PACKAGE_NAME,
   DurationTier,
   EventCategory,
   OptedServiceSnapshot,
@@ -42,10 +44,12 @@ import {
   formatDateDisplay,
   formatINR,
   formatTimeWithAmPm,
+  parseTimeTo24Hour,
   toISODate,
 } from '@/src/lib/utils';
 import { englishOnlyName } from '@/src/lib/englishOnlyName';
 import { EventTypeIcon } from '@/src/components/common/EventTypeIcon';
+import { Time12HourPicker } from '@/src/components/common/Time12HourPicker';
 import { WhatsAppTemplateModal, WhatsAppRecipientDetails } from '@/src/components/admin/WhatsAppTemplateModal';
 import { QuotePdfActions } from '@/src/components/admin/QuotePdfActions';
 import { useEvents } from '@/src/hooks/useEvents';
@@ -74,22 +78,35 @@ const SCHEDULE_SERVICE_SLUGS: Record<BookingServiceOption, string> = {
   TV: 'led-tv',
   'LED Wall': 'led-wall',
 };
+const SCHEDULE_SERVICE_OPTIONS_BY_SLUG: Record<string, BookingServiceOption> = {
+  'traditional-camera': 'Traditional Camera',
+  'candid-photography': 'Candid Camera',
+  'candid-photography-standard': 'Candid Camera',
+  'candid-cinematography': 'Candid Video',
+  'traditional-video': 'Traditional Video',
+  'drone-aerial-coverage': 'Drone',
+  'led-tv': 'TV',
+  'led-wall': 'LED Wall',
+};
 
-function toTimeInputValue(value?: string): string {
-  const match = value?.trim().match(/(?:^|[^\d])(\d{1,2}):([0-5]\d)\s*(AM|PM)?/i);
-  if (!match) return '';
-
-  let hour = Number(match[1]);
-  const meridiem = match[3]?.toUpperCase();
-  if (meridiem) {
-    if (hour < 1 || hour > 12) return '';
-    if (meridiem === 'PM' && hour < 12) hour += 12;
-    if (meridiem === 'AM' && hour === 12) hour = 0;
-  } else if (hour > 23) {
-    return '';
+function getScheduleServiceSlug(
+  serviceName: BookingServiceOption,
+  services: ReturnType<typeof useStudio>['services']
+) {
+  const slug = SCHEDULE_SERVICE_SLUGS[serviceName];
+  if (
+    slug === 'candid-photography' &&
+    services.some((service) => service.slug === 'candid-photography-standard')
+  ) {
+    return 'candid-photography-standard';
   }
+  return slug;
+}
 
-  return `${String(hour).padStart(2, '0')}:${match[2]}`;
+function getScheduleServiceDefaultQuantity(service: ReturnType<typeof useStudio>['services'][number]) {
+  return service.pricingType === 'per_unit'
+    ? Math.max(1, Math.round(Number(service.minQuantity) || 1))
+    : 1;
 }
 
 type CalendarView = 'day' | 'week' | 'month' | '3-months' | '6-months' | 'year';
@@ -137,6 +154,8 @@ export function AdminScheduleModule() {
   const [notes, setNotes] = useState('');
   const [requestedServices, setRequestedServices] = useState<BookingServiceOption[]>([]);
   const [serviceDurationTiers, setServiceDurationTiers] = useState<Record<string, DurationTier>>({});
+  const [customServiceSlugs, setCustomServiceSlugs] = useState<string[]>([]);
+  const [customServiceQuantities, setCustomServiceQuantities] = useState<Record<string, number>>({});
   const [linkedBookingId, setLinkedBookingId] = useState<string | undefined>();
   const [packageId, setPackageId] = useState<string>('');
   const [packageName, setPackageName] = useState<string>('');
@@ -200,14 +219,20 @@ export function AdminScheduleModule() {
   };
 
   const getEntryTierInfo = (entry: CalendarDayEntry) => {
+    const matchedBooking = entry.bookingId
+      ? bookings.find((b) => b.id === entry.bookingId)
+      : undefined;
+    if (
+      entry.packageId === CUSTOM_PACKAGE_ID ||
+      matchedBooking?.packageId === CUSTOM_PACKAGE_ID
+    ) {
+      return null;
+    }
     if (entry.packageTier) {
       return getPackageTierInfo(
         entry.packageTier === 'Essential' ? 1 : entry.packageTier === 'Premium' ? 3 : 2
       );
     }
-    const matchedBooking = entry.bookingId
-      ? bookings.find((b) => b.id === entry.bookingId)
-      : undefined;
     const pkgId = entry.packageId || matchedBooking?.packageId;
     const pkg = packages.find((p) => p.id === pkgId);
     if (pkg) return getPackageTierInfo(pkg);
@@ -220,6 +245,8 @@ export function AdminScheduleModule() {
   const applyPackageToSchedule = (pkg: (typeof activePackages)[0]) => {
     setPackageId(pkg.id);
     setPackageName(pkg.name);
+    setCustomServiceSlugs([]);
+    setCustomServiceQuantities({});
     const tierInfo = getPackageTierInfo(pkg);
     setPackageTier(tierInfo.tier);
     const dynamicPrice = calculatePackageBasePrice(pkg, services);
@@ -245,6 +272,22 @@ export function AdminScheduleModule() {
     } else {
       setAssignedCrew('G Krishna + Traditional Photo & Video Crew');
     }
+  };
+
+  const applyCustomPlanToSchedule = () => {
+    setPackageId(CUSTOM_PACKAGE_ID);
+    setPackageName(CUSTOM_PACKAGE_NAME);
+    setPackageTier('Signature');
+    setTotalPackageAmount(0);
+    setRequestedServices([]);
+    setCustomServiceSlugs([]);
+    setCustomServiceQuantities({});
+    setServiceDurationTiers(
+      Object.fromEntries(
+        services.map((service) => [service.slug, 'halfDay' as DurationTier])
+      )
+    );
+    setAssignedCrew('G Krishna + Studio Unit');
   };
 
   const handleSelectDate = (isoDate: string, entry?: CalendarDayEntry) => {
@@ -278,33 +321,61 @@ export function AdminScheduleModule() {
       setEventTime(entry.time || matchedBooking?.eventTime || '');
       setEndDate(entry.endDate || matchedBooking?.endDate || '');
       setEventEndTime(entry.eventEndTime || matchedBooking?.eventEndTime || '');
+      const savedOptedServices = entry.optedServices || matchedBooking?.optedServices;
       setRequestedServices(
         entry.requestedServices && entry.requestedServices.length > 0
           ? entry.requestedServices
           : matchedBooking?.requestedServices && matchedBooking.requestedServices.length > 0
           ? matchedBooking.requestedServices
-          : []
+          : Array.from(
+              new Set(
+                (savedOptedServices || [])
+                  .map((item) => SCHEDULE_SERVICE_OPTIONS_BY_SLUG[item.serviceSlug])
+                  .filter((service): service is BookingServiceOption => Boolean(service))
+              )
+            )
       );
 
       const foundPkgId = entry.packageId || matchedBooking?.packageId || '';
       const foundPkg = packages.find((p) => p.id === foundPkgId);
       setPackageId(foundPkgId);
       setPackageName(entry.packageName || matchedBooking?.packageName || foundPkg?.name || '');
+      const normalizedCustomServiceItems =
+        foundPkgId === CUSTOM_PACKAGE_ID
+          ? (savedOptedServices || [])
+              .map((item) => {
+                const service = services.find((candidate) => candidate.slug === item.serviceSlug) ||
+                  (item.serviceSlug === 'candid-photography'
+                    ? services.find((candidate) => candidate.slug === 'candid-photography-standard')
+                    : undefined);
+                return service ? { ...item, serviceSlug: service.slug } : null;
+              })
+              .filter((item): item is NonNullable<typeof item> => Boolean(item))
+          : [];
+      setCustomServiceSlugs(normalizedCustomServiceItems.map((item) => item.serviceSlug));
+      setCustomServiceQuantities(
+        Object.fromEntries(
+          normalizedCustomServiceItems.map((item) => [item.serviceSlug, item.quantity])
+        )
+      );
       setPackageTier(
         entry.packageTier || (foundPkg ? getPackageTierInfo(foundPkg).tier : 'Signature')
       );
       setTotalPackageAmount(
         entry.totalPackageAmount || matchedBooking?.quotedAmount || foundPkg?.price || 0
       );
-      const savedOptedServices = entry.optedServices || matchedBooking?.optedServices;
       setServiceDurationTiers(
         Object.fromEntries(
-          BOOKING_SERVICE_OPTIONS.map((service) => {
-            const slug = SCHEDULE_SERVICE_SLUGS[service];
+          services.map((service) => {
             return [
-              slug,
-              savedOptedServices?.find((item) => item.serviceSlug === slug)?.durationTier ??
-                foundPkg?.includedServices?.find((item) => item.serviceSlug === slug)?.durationTier ??
+              service.slug,
+              savedOptedServices?.find(
+                (item) =>
+                  item.serviceSlug === service.slug ||
+                  (service.slug === 'candid-photography-standard' &&
+                    item.serviceSlug === 'candid-photography')
+              )?.durationTier ??
+                foundPkg?.includedServices?.find((item) => item.serviceSlug === service.slug)?.durationTier ??
                 foundPkg?.durationTier ??
                 entry.durationTier ??
                 matchedBooking?.durationTier ??
@@ -326,6 +397,8 @@ export function AdminScheduleModule() {
       setEventEndTime('');
       setNotes('');
       setLinkedBookingId(undefined);
+      setCustomServiceSlugs([]);
+      setCustomServiceQuantities({});
 
       const evPkgs = getPackagesForEvent(defaultEventType);
       const signaturePkg = evPkgs.find((p) => (p.sortOrder ?? 2) === 2) || evPkgs[0];
@@ -360,8 +433,8 @@ export function AdminScheduleModule() {
       return;
     }
 
-    const startTimeValue = toTimeInputValue(eventTime);
-    const endTimeValue = toTimeInputValue(eventEndTime);
+    const startTimeValue = parseTimeTo24Hour(eventTime);
+    const endTimeValue = parseTimeTo24Hour(eventEndTime);
     if (
       startTimeValue &&
       endTimeValue &&
@@ -375,8 +448,32 @@ export function AdminScheduleModule() {
     setIsSaving(true);
     try {
       let resolvedOptedServices: OptedServiceSnapshot[] | undefined;
+      let resolvedPackageAmount = totalPackageAmount;
       const matchedPkg = packages.find((p) => p.id === packageId);
-      if (matchedPkg) {
+      if (packageId === CUSTOM_PACKAGE_ID) {
+        const customItems = customServiceSlugs.flatMap((serviceSlug) => {
+          const service = services.find((candidate) => candidate.slug === serviceSlug);
+          if (!service) return [];
+          return [{
+            serviceSlug,
+            quantity:
+              customServiceQuantities[serviceSlug] ??
+              getScheduleServiceDefaultQuantity(service),
+            durationTier: serviceDurationTiers[serviceSlug] ?? 'halfDay',
+          }];
+        });
+        resolvedOptedServices = calculateCustomizedEventPrice(
+          customItems,
+          services,
+          'halfDay'
+        ).snapshots;
+        if (resolvedPackageAmount <= 0) {
+          resolvedPackageAmount = resolvedOptedServices.reduce(
+            (sum, service) => sum + service.total,
+            0
+          );
+        }
+      } else if (matchedPkg) {
         const includedServices = matchedPkg.includedServices?.map((item) => ({
           ...item,
           durationTier:
@@ -421,9 +518,9 @@ export function AdminScheduleModule() {
         optedServices: resolvedOptedServices,
         packageId: packageId || undefined,
         packageName: packageName || undefined,
-        packageTier: packageTier || undefined,
-        totalPackageAmount: totalPackageAmount || undefined,
-        totalAmount: totalPackageAmount || undefined,
+        packageTier: packageId === CUSTOM_PACKAGE_ID ? undefined : packageTier || undefined,
+        totalPackageAmount: resolvedPackageAmount || undefined,
+        totalAmount: resolvedPackageAmount || undefined,
       });
 
       toast.success(`Schedule updated for ${formatDateDisplay(selectedDate)} (${status}).`);
@@ -541,6 +638,24 @@ export function AdminScheduleModule() {
       savedEntry?.optedServices?.length ? savedEntry.optedServices : matchedBooking?.optedServices;
     const savedPackageId = savedEntry?.packageId || matchedBooking?.packageId;
 
+    if (packageId === CUSTOM_PACKAGE_ID) {
+      const savedQuantities = new Map(
+        (savedOptedServices || []).map((item) => [item.serviceSlug, item.quantity])
+      );
+      return customServiceSlugs.flatMap((serviceSlug) => {
+        const service = services.find((item) => item.slug === serviceSlug);
+        if (!service) return [];
+        return [{
+          serviceSlug,
+          name: service.name,
+          quantity:
+            customServiceQuantities[serviceSlug] ??
+            savedQuantities.get(serviceSlug) ??
+            getScheduleServiceDefaultQuantity(service),
+        }];
+      });
+    }
+
     if (
       savedOptedServices?.length &&
       (savedPackageId === packageId || !packageId)
@@ -568,7 +683,7 @@ export function AdminScheduleModule() {
     if (savedOptedServices?.length) return savedOptedServices;
 
     return requestedServices.map((serviceName) => {
-      const serviceSlug = SCHEDULE_SERVICE_SLUGS[serviceName];
+      const serviceSlug = getScheduleServiceSlug(serviceName, services);
       const service = services.find((item) => item.slug === serviceSlug);
       return {
         serviceSlug,
@@ -578,6 +693,8 @@ export function AdminScheduleModule() {
     });
   }, [
     calendarEntries,
+    customServiceQuantities,
+    customServiceSlugs,
     editingEntryId,
     matchedBooking,
     packageId,
@@ -596,14 +713,28 @@ export function AdminScheduleModule() {
         selectedPackage.durationTier ??
         'halfDay',
     }));
-    const customItems = requestedServices.map((service) => {
-      const serviceSlug = SCHEDULE_SERVICE_SLUGS[service];
-      return {
-        serviceSlug,
-        quantity: 1,
-        durationTier: serviceDurationTiers[serviceSlug] ?? 'halfDay',
-      };
-    });
+    const customItems =
+      packageId === CUSTOM_PACKAGE_ID
+        ? customServiceSlugs.flatMap((serviceSlug) => {
+            const service = services.find((candidate) => candidate.slug === serviceSlug);
+            return service
+              ? [{
+                  serviceSlug,
+                  quantity:
+                    customServiceQuantities[serviceSlug] ??
+                    getScheduleServiceDefaultQuantity(service),
+                  durationTier: serviceDurationTiers[serviceSlug] ?? 'halfDay',
+                }]
+              : [];
+          })
+        : requestedServices.map((service) => {
+            const serviceSlug = getScheduleServiceSlug(service, services);
+            return {
+              serviceSlug,
+              quantity: 1,
+              durationTier: serviceDurationTiers[serviceSlug] ?? 'halfDay',
+            };
+          });
     const { snapshots, total } = calculateCustomizedEventPrice(
       packageItems?.length ? packageItems : customItems,
       services,
@@ -641,6 +772,8 @@ export function AdminScheduleModule() {
     eventTime,
     eventType,
     matchedBooking,
+    customServiceQuantities,
+    customServiceSlugs,
     packageId,
     packageName,
     packages,
@@ -684,7 +817,12 @@ export function AdminScheduleModule() {
         guests: matchedBooking.packageSnapshot?.customizerState?.guests || 'classic',
         tier: String(selectedPackage?.sortOrder ?? matchedBooking.packageSnapshot?.selectedTier ?? 2),
       });
-      if (matchedBooking.packageId) params.set('package', matchedBooking.packageId);
+      const proposalPackageId = packageId || matchedBooking.packageId;
+      if (proposalPackageId === CUSTOM_PACKAGE_ID) {
+        params.set('custom', '1');
+      } else if (proposalPackageId) {
+        params.set('package', proposalPackageId);
+      }
       setProposalEditorUrl(`/packages/proposal?${params.toString()}`);
       toast.success('Proposal editor link is ready.');
     } catch (error) {
@@ -1449,11 +1587,10 @@ export function AdminScheduleModule() {
 
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-[#D8C78E]">Event Start Time</label>
-                <input
-                  type="time"
-                  value={toTimeInputValue(eventTime)}
-                  onChange={(e) => setEventTime(e.target.value)}
-                  className="h-10 w-full rounded-md border border-[#C5B378]/30 bg-[#072421] px-3 font-mono text-sm text-white focus:border-[#D8C78E] focus:outline-none"
+                <Time12HourPicker
+                  label="Event start time"
+                  value={eventTime}
+                  onChange={setEventTime}
                 />
                 <p className="text-[11px] text-[#E6ECEB]/55">
                   {eventTime ? formatTimeWithAmPm(eventTime) : 'Optional'}
@@ -1473,11 +1610,10 @@ export function AdminScheduleModule() {
 
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-[#D8C78E]">Event End Time</label>
-                <input
-                  type="time"
-                  value={toTimeInputValue(eventEndTime)}
-                  onChange={(e) => setEventEndTime(e.target.value)}
-                  className="h-10 w-full rounded-md border border-[#C5B378]/30 bg-[#072421] px-3 font-mono text-sm text-white focus:border-[#D8C78E] focus:outline-none"
+                <Time12HourPicker
+                  label="Event end time"
+                  value={eventEndTime}
+                  onChange={setEventEndTime}
                 />
                 <p className="text-[11px] text-[#E6ECEB]/55">
                   {eventEndTime ? formatTimeWithAmPm(eventEndTime) : 'Optional'}
@@ -1573,7 +1709,7 @@ export function AdminScheduleModule() {
                   <span className="text-[10px] text-[#E6ECEB]/60">Select tier to auto-configure equipment</span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
                   {getPackagesForEvent(eventType)
                     .filter((p) => (p.sortOrder ?? 2) >= 1 && (p.sortOrder ?? 2) <= 3)
                     .map((pkg) => {
@@ -1605,6 +1741,30 @@ export function AdminScheduleModule() {
                         </button>
                       );
                     })}
+                  <button
+                    type="button"
+                    onClick={applyCustomPlanToSchedule}
+                    className={`p-2.5 rounded-sm border text-left transition-all cursor-pointer ${
+                      packageId === CUSTOM_PACKAGE_ID
+                        ? 'border-[#D8C78E] bg-[#114A45] ring-2 ring-[#D8C78E] shadow-md'
+                        : 'border-[#C5B378]/25 bg-[#092E2B] hover:border-[#D8C78E]/60 hover:bg-[#0E423E]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="rounded border border-[#D8C78E]/40 bg-[#C5B378]/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#D8C78E]">
+                        Custom
+                      </span>
+                      {packageId === CUSTOM_PACKAGE_ID && (
+                        <span className="text-[10px] font-bold text-[#D8C78E]">✓ Active</span>
+                      )}
+                    </div>
+                    <p className="mt-1 truncate font-serif text-xs font-bold text-white">
+                      {CUSTOM_PACKAGE_NAME}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-[#E6ECEB]/60">
+                      Choose services individually
+                    </p>
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
@@ -1613,8 +1773,12 @@ export function AdminScheduleModule() {
                     <select
                       value={packageId}
                       onChange={(e) => {
-                        const found = packages.find((p) => p.id === e.target.value);
-                        if (found) applyPackageToSchedule(found);
+                        if (e.target.value === CUSTOM_PACKAGE_ID) {
+                          applyCustomPlanToSchedule();
+                        } else {
+                          const found = packages.find((p) => p.id === e.target.value);
+                          if (found) applyPackageToSchedule(found);
+                        }
                       }}
                       className="h-9 w-full rounded-md border border-[#C5B378]/30 bg-[#092E2B] px-3 text-xs text-white focus:border-[#D8C78E] focus:outline-none"
                     >
@@ -1626,6 +1790,7 @@ export function AdminScheduleModule() {
                           </option>
                         );
                       })}
+                      <option value={CUSTOM_PACKAGE_ID}>{CUSTOM_PACKAGE_NAME}</option>
                     </select>
                   </div>
                   <div className="space-y-1">
@@ -1665,6 +1830,129 @@ export function AdminScheduleModule() {
                 />
               </div>
             </div>
+
+            {packageId === CUSTOM_PACKAGE_ID && (
+              <fieldset className="space-y-3 rounded-xl border border-[#C5B378]/30 bg-[#072421] p-3.5">
+                <legend className="px-1 text-xs font-bold uppercase tracking-wider text-[#D8C78E]">
+                  Custom services
+                </legend>
+                <p className="text-[11px] leading-relaxed text-[#E6ECEB]/60">
+                  Select only the services required for this event.
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {services
+                    .filter(
+                      (service) =>
+                        service.isActive || customServiceSlugs.includes(service.slug)
+                    )
+                    .map((service) => {
+                    const isSelected = customServiceSlugs.includes(service.slug);
+                    const minQuantity = getScheduleServiceDefaultQuantity(service);
+                    const quantity = Math.max(
+                      minQuantity,
+                      customServiceQuantities[service.slug] ?? minQuantity
+                    );
+                    return (
+                      <div
+                        key={service.slug}
+                        className="rounded-lg border border-[#C5B378]/15 bg-[#092E2B]/70 p-2.5"
+                      >
+                        <label className="flex cursor-pointer items-start gap-2.5 text-xs text-[#E6ECEB]">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            disabled={!service.isActive && !isSelected}
+                            onChange={(e) => {
+                              const nextSelected = e.target.checked
+                                ? [...customServiceSlugs, service.slug]
+                                : customServiceSlugs.filter((slug) => slug !== service.slug);
+                              setCustomServiceSlugs(nextSelected);
+                              setRequestedServices(
+                                Array.from(
+                                  new Set(
+                                    nextSelected
+                                      .map((slug) => SCHEDULE_SERVICE_OPTIONS_BY_SLUG[slug])
+                                      .filter(
+                                        (option): option is BookingServiceOption => Boolean(option)
+                                      )
+                                  )
+                                )
+                              );
+                              if (e.target.checked) {
+                                setCustomServiceQuantities((current) => ({
+                                  ...current,
+                                  [service.slug]: current[service.slug] ?? minQuantity,
+                                }));
+                                setServiceDurationTiers((current) => ({
+                                  ...current,
+                                  [service.slug]: current[service.slug] ?? 'halfDay',
+                                }));
+                              } else {
+                                setCustomServiceQuantities((current) => {
+                                  const next = { ...current };
+                                  delete next[service.slug];
+                                  return next;
+                                });
+                              }
+                            }}
+                            className="mt-0.5 h-4 w-4 shrink-0 accent-[#D8C78E]"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block font-medium">{service.name}</span>
+                            <span className="mt-0.5 block text-[10px] text-[#E6ECEB]/50">
+                              {service.unitLabel || 'service'}
+                            </span>
+                          </span>
+                        </label>
+                        {isSelected && (
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2">
+                            {service.pricingType === 'per_unit' ? (
+                              <label className="flex items-center gap-2 text-[10px] text-[#D8C78E]">
+                                Quantity
+                                <input
+                                  type="number"
+                                  min={minQuantity}
+                                  max={1000}
+                                  value={quantity}
+                                  onChange={(e) =>
+                                    setCustomServiceQuantities((current) => ({
+                                      ...current,
+                                      [service.slug]: Math.max(
+                                        minQuantity,
+                                        Math.min(1000, Math.round(Number(e.target.value) || minQuantity))
+                                      ),
+                                    }))
+                                  }
+                                  className="h-7 w-20 rounded border border-[#C5B378]/25 bg-[#072421] px-2 text-xs text-white"
+                                />
+                              </label>
+                            ) : (
+                              <span className="text-[10px] text-[#E6ECEB]/55">Duration</span>
+                            )}
+                            {service.pricingType === 'tiered' && (
+                              <select
+                                aria-label={`${service.name} duration`}
+                                value={serviceDurationTiers[service.slug] ?? 'halfDay'}
+                                onChange={(e) =>
+                                  setServiceDurationTiers((current) => ({
+                                    ...current,
+                                    [service.slug]: e.target.value as DurationTier,
+                                  }))
+                                }
+                                className="h-7 rounded border border-[#C5B378]/25 bg-[#072421] px-2 text-[10px] text-white"
+                              >
+                                <option value="halfDay">Half Day</option>
+                                <option value="fullDay">Full Day</option>
+                              </select>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                    })}
+                </div>
+              </fieldset>
+            )}
 
             {/* SECTION 2: DEDICATED CAMERA & EQUIPMENT REQUIREMENTS */}
             <div className="space-y-2 rounded-xl border border-[#C5B378]/30 bg-[#072421] p-3">

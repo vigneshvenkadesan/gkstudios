@@ -108,6 +108,23 @@ export function formatTimeWithAmPm(value?: string): string {
   );
 }
 
+export function parseTimeTo24Hour(value?: string): string {
+  const match = value?.trim().match(/(?:^|[^\d])(\d{1,2}):([0-5]\d)\s*(AM|PM)?/i);
+  if (!match) return '';
+
+  let hour = Number(match[1]);
+  const meridiem = match[3]?.toUpperCase();
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return '';
+    if (meridiem === 'PM' && hour < 12) hour += 12;
+    if (meridiem === 'AM' && hour === 12) hour = 0;
+  } else if (hour > 23) {
+    return '';
+  }
+
+  return `${String(hour).padStart(2, '0')}:${match[2]}`;
+}
+
 export function getBillPaymentHistory(bill: StudioBill): BillPaymentEntry[] {
   const payments: BillPaymentEntry[] =
     bill.paymentHistory && bill.paymentHistory.length > 0

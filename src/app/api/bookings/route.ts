@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
+import { metric } from '@vercel/functions';
 import { createBookingOnServer } from '@/src/server/studioStore';
+import { syncBookingToContact } from '@/src/server/contactsStore';
+import { recordContactMetrics, type ContactMetricOutcome } from '@/src/server/contactMetrics';
 import {
   BOOKING_SERVICE_OPTIONS,
   BookingServiceOption,
@@ -15,10 +18,13 @@ const bookingServiceSet = new Set<string>(BOOKING_SERVICE_OPTIONS);
 const durationTierSet = new Set<DurationTier>(['threeHours', 'halfDay', 'fullDay']);
 
 export async function POST(request: Request) {
+  const startedAt = performance.now();
+  let outcome: ContactMetricOutcome = 'error';
   try {
     const body = (await request.json()) as {
       clientName?: string;
       phone?: string;
+      email?: string;
       eventType?: EventCategory;
       preferredDate?: string;
       endDate?: string;
@@ -43,10 +49,20 @@ export async function POST(request: Request) {
     };
 
     if (!body.clientName?.trim() || !body.phone?.trim() || !body.preferredDate || !body.venue?.trim()) {
+      outcome = 'invalid_request';
       return NextResponse.json(
         { error: 'Client name, phone, preferred date, and venue are required.' },
         { status: 400 }
       );
+    }
+    if (
+      body.email !== undefined &&
+      (typeof body.email !== 'string' ||
+        body.email.length > 254 ||
+        (body.email.trim() !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim())))
+    ) {
+      outcome = 'invalid_request';
+      return NextResponse.json({ error: 'Provide a valid email address.' }, { status: 400 });
     }
     if (
       !/^\d{4}-\d{2}-\d{2}$/.test(body.preferredDate) ||
@@ -57,6 +73,7 @@ export async function POST(request: Request) {
       (body.eventEndTime !== undefined &&
         (typeof body.eventEndTime !== 'string' || body.eventEndTime.length > 120))
     ) {
+      outcome = 'invalid_request';
       return NextResponse.json(
         { error: 'Provide a valid event start and end date/time.' },
         { status: 400 }
@@ -70,12 +87,14 @@ export async function POST(request: Request) {
       /^\d{2}:\d{2}$/.test(body.eventEndTime) &&
       body.eventEndTime <= body.eventTime
     ) {
+      outcome = 'invalid_request';
       return NextResponse.json(
         { error: 'Event end time must be later than the start time.' },
         { status: 400 }
       );
     }
     if (body.durationTier !== undefined && !durationTierSet.has(body.durationTier)) {
+      outcome = 'invalid_request';
       return NextResponse.json(
         { error: 'durationTier must be one of: threeHours, halfDay, fullDay.' },
         { status: 400 }
@@ -85,6 +104,7 @@ export async function POST(request: Request) {
     const created = await createBookingOnServer({
       clientName: body.clientName,
       phone: body.phone,
+      email: body.email?.trim() || undefined,
       eventType: body.eventType || 'Weddings',
       preferredDate: body.preferredDate,
       endDate: body.endDate,
@@ -113,9 +133,31 @@ export async function POST(request: Request) {
       packageSnapshot: body.packageSnapshot,
     });
 
-    return NextResponse.json({ booking: created }, { status: 201 });
+    let contactSyncWarning: string | undefined;
+    const contactSyncStartedAt = performance.now();
+    let contactSyncOutcome: ContactMetricOutcome = 'success';
+    try {
+      await syncBookingToContact(created);
+    } catch (error) {
+      contactSyncOutcome = 'error';
+      contactSyncWarning =
+        'The inquiry was saved, but syncing it to Contacts failed. Please review the Contacts dashboard.';
+      console.error('Booking saved but contact sync failed:', error);
+    } finally {
+      recordContactMetrics('booking_sync', contactSyncStartedAt, contactSyncOutcome);
+    }
+
+    outcome = 'success';
+    return NextResponse.json(
+      { booking: created, ...(contactSyncWarning ? { contactSyncWarning } : {}) },
+      { status: 201 }
+    );
   } catch (error) {
+    outcome = 'error';
     const message = error instanceof Error ? error.message : 'Failed to create booking';
     return NextResponse.json({ error: message }, { status: 400 });
+  } finally {
+    metric('bookings.create.requests', 1, { outcome });
+    metric('bookings.create.duration_ms', performance.now() - startedAt, { outcome });
   }
 }

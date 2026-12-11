@@ -1152,6 +1152,7 @@ export async function getPortfolioItemsFromMongo(): Promise<PortfolioItem[]> {
 export async function createBookingOnServer(input: {
   clientName: string;
   phone: string;
+  email?: string;
   eventType: EventCategory;
   preferredDate: string;
   endDate?: string;
@@ -1204,6 +1205,7 @@ export async function createBookingOnServer(input: {
     ).padStart(2, '0')}-${refNumber}`,
     clientName: input.clientName.trim(),
     phone: input.phone.trim(),
+    email: input.email?.trim() || undefined,
     eventType: input.eventType,
     preferredDate: input.preferredDate,
     endDate: input.endDate || undefined,

@@ -95,6 +95,52 @@ export type BookingStatus =
   | 'Confirmed'
   | 'Declined';
 
+export const CONTACT_STATUSES = [
+  'New Enquiry',
+  'Contacted',
+  'Confirmed',
+  'Completed',
+  'Cancelled',
+] as const;
+
+export type ContactStatus = (typeof CONTACT_STATUSES)[number];
+
+export interface AdminContactRecord {
+  id: string;
+  bookingId?: string;
+  name: string;
+  phone: string;
+  email: string;
+  bookedEvent: string;
+  eventDate: string;
+  eventSubtype: string;
+  status: ContactStatus;
+  createdAt: string;
+  venue: string;
+  message: string;
+  packageName: string;
+  quotedAmount?: number;
+  eventTime: string;
+  endDate: string;
+  requestedServices: string[];
+}
+
+export interface ContactsListResponse {
+  contacts: AdminContactRecord[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface ContactsStats {
+  totalContacts: number;
+  upcomingEvents: number;
+  thisMonthsEvents: number;
+  pendingEnquiries: number;
+  eventOptions: string[];
+}
+
 export const CUSTOM_PACKAGE_ID = 'custom-package';
 export const CUSTOM_PACKAGE_NAME = 'Custom Package';
 
@@ -427,6 +473,7 @@ export interface BookingRequest {
   referenceCode: string;
   clientName: string;
   phone: string;
+  email?: string;
   eventType: EventCategory;
   preferredDate: string; // YYYY-MM-DD
   endDate?: string; // Optional multi-day YYYY-MM-DD

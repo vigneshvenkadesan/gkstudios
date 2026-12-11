@@ -80,7 +80,7 @@ export function PackagesSection({
   const { packages, services, isLoading: isStudioLoading } = useStudio();
   const { events, activeEvents, isLoading: isEventsLoading, error: eventsError, refresh: refreshEvents } = useEvents();
 
-  // Mode: 'intake' (2-Question Intake) vs 'grid' (Classic All Packages Grid)
+  // Mode: custom-plan builder vs classic all-packages grid
   const [viewMode, setViewMode] = useState<'intake' | 'grid'>('grid');
   const [pendingPackageId, setPendingPackageId] = useState<string | null>(null);
   const [isAdminSession, setIsAdminSession] = useState(false);
@@ -200,7 +200,7 @@ export function PackagesSection({
             </h2>
             <p className="text-sm leading-relaxed text-[#E6ECEB]/78 sm:text-base">
               {viewMode === 'intake'
-                ? 'Choose your event and a few details.'
+                ? 'Choose your event, then select only the services you need.'
                 : t('packages.included')}
             </p>
           </div>
@@ -260,12 +260,10 @@ export function PackagesSection({
           ) : (
             <FastIntakeWizard
               events={activeEvents}
-              packages={packages}
               selectedCategoryId={selectedCategoryId}
               onChangeCategory={setSelectedCategoryId}
               selectedEventId={selectedEventId}
               onChangeEvent={setSelectedEventId}
-              onSwitchToStandardGrid={() => setViewMode('grid')}
             />
           )
         ) : (
@@ -559,7 +557,7 @@ export function PackagesSection({
               onClick={() => setViewMode('intake')}
               className="gk-btn-primary gap-1.5 bg-gradient-to-r from-[#C5B378] to-[#D8C78E] text-[#061E1C] font-semibold text-xs"
             >
-              <span>Customize</span>
+              <span>Build a Custom Plan</span>
             </Button>
           </div>
         )}

@@ -22,10 +22,12 @@ import {
 } from '@/src/types/studio';
 import { INITIAL_STUDIO_STATE } from '@/src/data/initialStudioData';
 import { DEFAULT_STUDIO_SERVICES } from '@/src/lib/pricing';
+import { toast } from 'sonner';
 
 interface SubmitBookingInput {
   clientName: string;
   phone: string;
+  email?: string;
   eventType: EventCategory;
   preferredDate: string;
   endDate?: string;
@@ -177,10 +179,16 @@ export function StudioProvider({
 
   const submitBooking = useCallback(
     async (input: SubmitBookingInput): Promise<BookingRequest> => {
-      const data = await requestJson<{ booking: BookingRequest }>('/api/bookings', {
+      const data = await requestJson<{
+        booking: BookingRequest;
+        contactSyncWarning?: string;
+      }>('/api/bookings', {
         method: 'POST',
         body: JSON.stringify(input),
       });
+      if (data.contactSyncWarning) {
+        toast.warning(data.contactSyncWarning);
+      }
       setState((prev) => ({
         ...prev,
         bookings: [data.booking, ...prev.bookings],

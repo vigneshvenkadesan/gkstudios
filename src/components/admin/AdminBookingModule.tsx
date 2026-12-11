@@ -34,8 +34,16 @@ import {
 } from '@/src/types/studio';
 import { EventSelector } from '@/src/components/common/EventSelector';
 import { EventTypeIcon } from '@/src/components/common/EventTypeIcon';
+import { Time12HourPicker } from '@/src/components/common/Time12HourPicker';
 import { useEvents } from '@/src/hooks/useEvents';
-import { buildWhatsAppUrl, formatDateDisplay, formatINR, toISODate } from '@/src/lib/utils';
+import {
+  buildWhatsAppUrl,
+  formatDateDisplay,
+  formatINR,
+  formatTimeWithAmPm,
+  parseTimeTo24Hour,
+  toISODate,
+} from '@/src/lib/utils';
 import { WhatsAppTemplateModal } from '@/src/components/admin/WhatsAppTemplateModal';
 import { getPackageTierInfo } from '@/src/lib/packageTiers';
 import {
@@ -97,10 +105,7 @@ const BOOKING_SERVICE_SLUGS: Record<BookingServiceOption, string> = {
 };
 
 function formatCompactEventTime(value?: string): string {
-  if (!value) return '';
-  const match = value.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
-  if (!match) return value;
-  return `${Number(match[1])}:${match[2]} ${match[3].toUpperCase()}`;
+  return formatTimeWithAmPm(value);
 }
 
 function getVisibleClientNotes(notes: string): string {
@@ -213,6 +218,7 @@ export function AdminBookingModule() {
   const [isCreatingLead, setIsCreatingLead] = useState(false);
   const [leadClientName, setLeadClientName] = useState('');
   const [leadPhone, setLeadPhone] = useState('');
+  const [leadEmail, setLeadEmail] = useState('');
   const [leadEventId, setLeadEventId] = useState(packages[0]?.eventId || '');
   const [leadEventType, setLeadEventType] = useState<EventCategory>('Weddings');
   const [leadPreferredDate, setLeadPreferredDate] = useState(() => toISODate(new Date()));
@@ -263,10 +269,12 @@ export function AdminBookingModule() {
     clientPhone: leadPhone.trim(),
     eventName: englishOnlyName(leadEventType),
     eventDate: leadPreferredDate,
-    eventTime: leadEventTime || 'To be confirmed',
+    eventTime: formatTimeWithAmPm(leadEventTime) || 'To be confirmed',
     schedulePlan: selectedLeadPackage?.duration || 'To be confirmed',
     ...(leadEndDate ? { endDate: leadEndDate } : {}),
-    ...(leadEventEndTime ? { eventEndTime: leadEventEndTime } : {}),
+    ...(leadEventEndTime
+      ? { eventEndTime: formatTimeWithAmPm(leadEventEndTime) }
+      : {}),
     venue: leadVenue.trim() || 'To be confirmed',
     packageName:
       leadPackageId === CUSTOM_PACKAGE_ID
@@ -306,6 +314,7 @@ export function AdminBookingModule() {
 
     setLeadClientName('');
     setLeadPhone('');
+    setLeadEmail('');
     setLeadEventId(defaultEvId);
     setLeadEventType(defaultEv as EventCategory);
     setLeadPreferredDate(toISODate(new Date()));
@@ -400,6 +409,13 @@ export function AdminBookingModule() {
       toast.error('Phone number is required.');
       return;
     }
+    if (
+      leadEmail.trim() &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(leadEmail.trim())
+    ) {
+      toast.error('Enter a valid email address.');
+      return;
+    }
     if (!leadPreferredDate) {
       toast.error('Event date is required.');
       return;
@@ -427,11 +443,12 @@ export function AdminBookingModule() {
       const created = await submitBooking({
         clientName: leadClientName.trim(),
         phone: leadPhone.trim(),
+        email: leadEmail.trim() || undefined,
         eventType: leadEventType,
         preferredDate: leadPreferredDate,
         endDate: leadEndDate ? leadEndDate : undefined,
-        eventTime: leadEventTime.trim() ? leadEventTime.trim() : undefined,
-        eventEndTime: leadEventEndTime.trim() ? leadEventEndTime.trim() : undefined,
+        eventTime: parseTimeTo24Hour(leadEventTime) || undefined,
+        eventEndTime: parseTimeTo24Hour(leadEventEndTime) || undefined,
         venue: leadVenue.trim(),
         packageId: leadPackageId,
         packageName: leadQuote.packageName,
@@ -532,7 +549,9 @@ export function AdminBookingModule() {
         guests: 'classic',
         tier: String(selectedPackage?.sortOrder ?? 2),
       });
-      if (packageId !== CUSTOM_PACKAGE_ID) {
+      if (packageId === CUSTOM_PACKAGE_ID) {
+        params.set('custom', '1');
+      } else {
         params.set('package', packageId);
       }
 
@@ -614,7 +633,7 @@ export function AdminBookingModule() {
   const generatedMessage = useMemo(() => {
     if (!activeBooking) return '';
     const pkgName = selectedPkg?.name || activeBooking.packageName;
-    const resolvedTime = editEventTime.trim();
+    const resolvedTime = formatTimeWithAmPm(editEventTime);
     const optedServices =
       activeBooking.proposalDraft?.optedServices ?? activeBooking.optedServices;
     const requestedServices =
@@ -628,7 +647,7 @@ export function AdminBookingModule() {
       `Regarding your ${englishOnlyName(activeBooking.eventType)} (Ref: ${activeBooking.referenceCode}) for ${formatDateDisplay(activeBooking.preferredDate)}${activeBooking.endDate ? ` through ${formatDateDisplay(activeBooking.endDate)}` : ''} at ${activeBooking.venue}:`,
       resolvedTime ? `Event start: ${resolvedTime}` : '',
       editEventEndTime.trim()
-        ? `Event end: ${activeBooking.endDate ? `${formatDateDisplay(activeBooking.endDate)} ` : ''}${editEventEndTime.trim()}`
+        ? `Event end: ${activeBooking.endDate ? `${formatDateDisplay(activeBooking.endDate)} ` : ''}${formatTimeWithAmPm(editEventEndTime)}`
         : '',
       `Package: ${pkgName} | Quote: ${formatINR(editQuote)}`,
       serviceNames ? `Opted services: ${serviceNames}` : '',
@@ -709,9 +728,11 @@ export function AdminBookingModule() {
       clientPhone: activeBooking.phone,
       eventName: englishOnlyName(activeBooking.eventType),
       eventDate: activeBooking.preferredDate,
-      eventTime: editEventTime.trim() || 'To be confirmed',
+      eventTime: formatTimeWithAmPm(editEventTime) || 'To be confirmed',
       ...(activeBooking.endDate ? { endDate: activeBooking.endDate } : {}),
-      ...(editEventEndTime.trim() ? { eventEndTime: editEventEndTime.trim() } : {}),
+      ...(editEventEndTime.trim()
+        ? { eventEndTime: formatTimeWithAmPm(editEventEndTime) }
+        : {}),
       schedulePlan:
         selectedPkg?.duration ||
         (activeBooking.durationTier === 'fullDay'
@@ -756,8 +777,8 @@ export function AdminBookingModule() {
         packageId: editPackageId,
         quotedAmount: Number(editQuote) || activeBooking.quotedAmount,
         assignedCrew: editCrew,
-        eventTime: editEventTime.trim(),
-        eventEndTime: editEventEndTime.trim(),
+        eventTime: parseTimeTo24Hour(editEventTime) || editEventTime.trim(),
+        eventEndTime: parseTimeTo24Hour(editEventEndTime) || editEventEndTime.trim(),
         acknowledgementNote: editNote,
         nextStatus: 'In Discussion',
         blockCalendarDate: false,
@@ -780,8 +801,8 @@ export function AdminBookingModule() {
         packageId: editPackageId,
         quotedAmount: Number(editQuote) || activeBooking.quotedAmount,
         assignedCrew: editCrew,
-        eventTime: editEventTime.trim(),
-        eventEndTime: editEventEndTime.trim(),
+        eventTime: parseTimeTo24Hour(editEventTime) || editEventTime.trim(),
+        eventEndTime: parseTimeTo24Hour(editEventEndTime) || editEventEndTime.trim(),
         acknowledgementNote: editNote,
         nextStatus: 'Acknowledged',
         blockCalendarDate: true,
@@ -804,8 +825,8 @@ export function AdminBookingModule() {
         packageId: editPackageId,
         quotedAmount: Number(editQuote) || activeBooking.quotedAmount,
         assignedCrew: editCrew,
-        eventTime: editEventTime.trim(),
-        eventEndTime: editEventEndTime.trim(),
+        eventTime: parseTimeTo24Hour(editEventTime) || editEventTime.trim(),
+        eventEndTime: parseTimeTo24Hour(editEventEndTime) || editEventEndTime.trim(),
         acknowledgementNote: editNote,
         nextStatus: 'Confirmed',
         blockCalendarDate: true,
@@ -1006,12 +1027,12 @@ export function AdminBookingModule() {
                     </p>
                     {booking.eventTime && (
                       <span className="mt-1 inline-block font-mono text-xs text-[#D8C78E] bg-[#072421] px-1.5 py-0.5 rounded border border-[#C5B378]/25 tabular-nums">
-                        Start: {booking.eventTime}
+                        Start: {formatTimeWithAmPm(booking.eventTime)}
                       </span>
                     )}
                     {booking.eventEndTime && (
                       <span className="mt-1 inline-block font-mono text-xs text-[#D8C78E] bg-[#072421] px-1.5 py-0.5 rounded border border-[#C5B378]/25 tabular-nums">
-                        End: {booking.eventEndTime}
+                        End: {formatTimeWithAmPm(booking.eventEndTime)}
                       </span>
                     )}
                     {booking.endDate && (
@@ -1167,6 +1188,18 @@ export function AdminBookingModule() {
                   className="h-10 w-full rounded-md border border-[#C5B378]/30 bg-[#072421] px-3 font-mono text-sm text-white focus:border-[#D8C78E] focus:outline-none"
                 />
               </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#D8C78E]">
+                  Email Address (Optional)
+                </label>
+                <input
+                  type="email"
+                  value={leadEmail}
+                  onChange={(e) => setLeadEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="h-10 w-full rounded-md border border-[#C5B378]/30 bg-[#072421] px-3 text-sm text-white focus:border-[#D8C78E] focus:outline-none"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1177,6 +1210,7 @@ export function AdminBookingModule() {
                   value={leadEventId}
                   events={activeEvents}
                   onChange={handleLeadEventTypeChange}
+                  groupByCategory={false}
                   required
                 />
               </div>
@@ -1235,22 +1269,20 @@ export function AdminBookingModule() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-[#D8C78E]">Event Start Time</label>
-                <input
-                  type="time"
-                  disabled={isCreatingLead}
+                <Time12HourPicker
+                  label="Event start time"
                   value={leadEventTime}
-                  onChange={(e) => setLeadEventTime(e.target.value)}
-                  className="h-10 w-full rounded-md border border-[#C5B378]/30 bg-[#072421] px-3 font-mono text-sm text-white focus:border-[#D8C78E] focus:outline-none disabled:opacity-60"
+                  onChange={setLeadEventTime}
+                  disabled={isCreatingLead}
                 />
               </div>
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-[#D8C78E]">Event End Time</label>
-                <input
-                  type="time"
-                  disabled={isCreatingLead}
+                <Time12HourPicker
+                  label="Event end time"
                   value={leadEventEndTime}
-                  onChange={(e) => setLeadEventEndTime(e.target.value)}
-                  className="h-10 w-full rounded-md border border-[#C5B378]/30 bg-[#072421] px-3 font-mono text-sm text-white focus:border-[#D8C78E] focus:outline-none disabled:opacity-60"
+                  onChange={setLeadEventEndTime}
+                  disabled={isCreatingLead}
                 />
               </div>
             </div>
@@ -1287,7 +1319,7 @@ export function AdminBookingModule() {
                       </option>
                     );
                   })}
-                  <option value={CUSTOM_PACKAGE_ID}>{CUSTOM_PACKAGE_NAME} (To Discuss)</option>
+                  <option value={CUSTOM_PACKAGE_ID}>Custom Plan (To Discuss)</option>
                 </select>
               </div>
 
@@ -1529,7 +1561,7 @@ export function AdminBookingModule() {
               {/* Instant 3-Tier Switcher Bar (Live MongoDB Rates) */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-[#D8C78E]">Base Tier</label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
                   {getPackagesForEvent(activeBooking.eventType)
                     .filter((p) => (p.sortOrder ?? 2) >= 1 && (p.sortOrder ?? 2) <= 3)
                     .map((p) => {
@@ -1566,6 +1598,35 @@ export function AdminBookingModule() {
                         </button>
                       );
                     })}
+                  <button
+                    type="button"
+                    disabled={isProcessingAction}
+                    onClick={() => {
+                      setEditPackageId(CUSTOM_PACKAGE_ID);
+                      setEditQuote(0);
+                      void handleCreateProposalLink(activeBooking, CUSTOM_PACKAGE_ID, false);
+                    }}
+                    className={`p-2.5 rounded-sm border text-left transition-all cursor-pointer ${
+                      editPackageId === CUSTOM_PACKAGE_ID
+                        ? 'border-[#D8C78E] bg-[#114A45] ring-2 ring-[#D8C78E] shadow-md'
+                        : 'border-[#C5B378]/25 bg-[#072421] hover:border-[#D8C78E]/60 hover:bg-[#0E423E]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="rounded border border-[#D8C78E]/40 bg-[#C5B378]/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#D8C78E]">
+                        Custom
+                      </span>
+                      {editPackageId === CUSTOM_PACKAGE_ID && (
+                        <span className="text-[10px] font-bold text-[#D8C78E]">✓ Active</span>
+                      )}
+                    </div>
+                    <p className="mt-1 truncate font-serif text-xs font-bold text-white">
+                      {CUSTOM_PACKAGE_NAME}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-[#E6ECEB]/60">
+                      Choose services individually
+                    </p>
+                  </button>
                 </div>
               </div>
 
@@ -1649,24 +1710,20 @@ export function AdminBookingModule() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-lg border border-[#C5B378]/25 bg-[#072421]/60 p-3">
                 <div className="space-y-1.5">
                   <label className="block text-xs font-medium text-[#D8C78E]">Event Start Time</label>
-                  <input
-                    type="text"
-                    disabled={isProcessingAction}
+                  <Time12HourPicker
+                    label="Event start time"
                     value={editEventTime}
-                    onChange={(e) => setEditEventTime(e.target.value)}
-                    placeholder="e.g. 06:00"
-                    className="h-10 w-full rounded-md border border-[#C5B378]/30 bg-[#072421] px-3 text-sm text-white focus:border-[#D8C78E] focus:outline-none disabled:opacity-60"
+                    onChange={setEditEventTime}
+                    disabled={isProcessingAction}
                   />
                 </div>
                 <div className="space-y-1.5">
                   <label className="block text-xs font-medium text-[#D8C78E]">Event End Time</label>
-                  <input
-                    type="text"
-                    disabled={isProcessingAction}
+                  <Time12HourPicker
+                    label="Event end time"
                     value={editEventEndTime}
-                    onChange={(e) => setEditEventEndTime(e.target.value)}
-                    placeholder="e.g. 18:00"
-                    className="h-10 w-full rounded-md border border-[#C5B378]/30 bg-[#072421] px-3 text-sm text-white focus:border-[#D8C78E] focus:outline-none disabled:opacity-60"
+                    onChange={setEditEventEndTime}
+                    disabled={isProcessingAction}
                   />
                 </div>
               </div>

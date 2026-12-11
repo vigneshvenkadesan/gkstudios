@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   BellRing,
   CalendarDays,
+  Contact,
   EyeOff,
   GitCommitHorizontal,
   Image as ImageIcon,
@@ -22,6 +23,7 @@ import {
 import { toast } from 'sonner';
 import { useStudio } from '@/src/context/StudioContext';
 import { AdminBookingModule } from '@/src/components/admin/AdminBookingModule';
+import { AdminContactsModule } from '@/src/components/admin/AdminContactsModule';
 import { AdminScheduleModule } from '@/src/components/admin/AdminScheduleModule';
 import { AdminEventsTimelineModule } from '@/src/components/admin/AdminEventsTimelineModule';
 import { AdminEventsModule } from '@/src/components/admin/AdminEventsModule';
@@ -32,7 +34,7 @@ import { GKCameraMark } from '@/src/components/MandalaAccents';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/src/components/ui/card';
 
-type AdminTab = 'bookings' | 'schedule' | 'timeline' | 'gallery' | 'events' | 'packages' | 'services';
+type AdminTab = 'bookings' | 'contacts' | 'schedule' | 'timeline' | 'gallery' | 'events' | 'packages' | 'services';
 
 interface AdminDashboardProps {
   onExitAdmin: () => void;
@@ -256,6 +258,7 @@ export function AdminDashboard({ onExitAdmin, initialTab = 'bookings' }: AdminDa
     { id: 'bookings', label: 'Leads & Inquiries', icon: Inbox, badgeCount: activeLeadsCount },
     { id: 'schedule', label: 'Schedule & Calendar', icon: CalendarDays, badgeCount: blockedDatesCount },
     { id: 'timeline', label: 'Event Timeline & Payments', icon: GitCommitHorizontal, badgeCount: activeEventsCount },
+    { id: 'contacts', label: 'Contacts', icon: Contact, badgeCount: undefined },
     { id: 'gallery', label: 'Gallery Manager', icon: ImageIcon, badgeCount: visiblePhotosCount },
     { id: 'events', label: 'Events Manager', icon: Layers, badgeCount: undefined },
     { id: 'packages', label: 'Packages Manager', icon: PackageIcon, badgeCount: packages.length },
@@ -265,6 +268,8 @@ export function AdminDashboard({ onExitAdmin, initialTab = 'bookings' }: AdminDa
   const activeTitle =
     activeTab === 'bookings'
       ? 'Leads & Booking Inquiries'
+      : activeTab === 'contacts'
+      ? 'Contacts & Customer Enquiries'
       : activeTab === 'schedule'
       ? 'Studio Schedule & Master Calendar'
       : activeTab === 'timeline'
@@ -473,6 +478,7 @@ export function AdminDashboard({ onExitAdmin, initialTab = 'bookings' }: AdminDa
 
           {/* Active Module Viewport */}
           {activeTab === 'bookings' && <AdminBookingModule />}
+          {activeTab === 'contacts' && <AdminContactsModule />}
           {activeTab === 'schedule' && <AdminScheduleModule />}
           {activeTab === 'timeline' && <AdminEventsTimelineModule />}
           {activeTab === 'gallery' && <AdminGalleryModule />}

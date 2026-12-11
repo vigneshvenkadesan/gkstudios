@@ -104,6 +104,7 @@ const BookingSchema = new Schema<BookingRequestDocument>(
     referenceCode: { type: String, required: true },
     clientName: { type: String, required: true },
     phone: { type: String, required: true },
+    email: String,
     eventType: { type: String, required: true },
     preferredDate: { type: String, required: true },
     endDate: String,
@@ -481,4 +482,16 @@ export async function getStudioSettingModel(): Promise<Model<StudioSettingDocume
     (mongoose.models.StudioSetting as Model<StudioSettingDocument> | undefined) ||
     mongoose.model<StudioSettingDocument>('StudioSetting', StudioSettingSchema)
   );
+}
+
+export async function getContactsCollection() {
+  if (!(await ensureMongoConnection())) return null;
+
+  const database = mongoose.connection.db;
+  if (!database) return null;
+
+  const exists = await database
+    .listCollections({ name: 'contacts' }, { nameOnly: true })
+    .hasNext();
+  return exists ? database.collection<Document>('contacts') : null;
 }
