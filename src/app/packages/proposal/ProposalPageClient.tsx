@@ -51,6 +51,7 @@ import { useEvents } from '@/src/hooks/useEvents';
 import {
   BookingServiceOption,
   BookingProposalUpdate,
+  CUSTOM_PACKAGE_ID,
   DurationTier,
   EventCategory,
   OptedServiceSnapshot,
@@ -281,10 +282,15 @@ export function ProposalPageClient() {
   const rawInquiryParam = searchParams.get('inquiry');
   const rawProposalToken = searchParams.get('proposal');
   const isAdminProposalMode = searchParams.get('admin') === '1';
+  const rawCustomPlanParam = searchParams.get('custom');
   const rawShootSettingParam = searchParams.get('shootSetting');
   const initialShootSetting =
-    SHOOT_SETTING_OPTIONS.find((option) => option.id === rawShootSettingParam)?.id ?? null;
-  const hasQueryParams = Boolean(rawEventParam || rawPlanParam || rawPackageParam || rawProposalToken);
+    rawCustomPlanParam === '1'
+      ? null
+      : (SHOOT_SETTING_OPTIONS.find((option) => option.id === rawShootSettingParam)?.id ?? null);
+  const hasQueryParams = Boolean(
+    rawEventParam || rawPlanParam || rawPackageParam || rawProposalToken || rawCustomPlanParam === '1'
+  );
 
   const parsePlanParam = (param: string | null): SessionPlan => {
     if (param === 'single-3h' || param === 'single-4h' || param === 'single') return 'half';
@@ -297,6 +303,9 @@ export function ProposalPageClient() {
   const [activePlan, setActivePlan] = useState<SessionPlan>(parsePlanParam(rawPlanParam));
   const [activeGuests, setActiveGuests] = useState<GuestScale>(
     (rawGuestsParam as GuestScale) || 'classic'
+  );
+  const [isCustomPlan, setIsCustomPlan] = useState(
+    rawCustomPlanParam === '1' || rawPackageParam === CUSTOM_PACKAGE_ID
   );
   const [preferredPackageId, setPreferredPackageId] = useState<string | null>(rawPackageParam);
   const [isEditingIntake, setIsEditingIntake] = useState(!hasQueryParams);
@@ -329,7 +338,10 @@ export function ProposalPageClient() {
     if (rawGuestsParam) setActiveGuests(rawGuestsParam as GuestScale);
     if (rawTierParam) setSelectedTierOrder(parseInt(rawTierParam, 10));
     if (rawPackageParam) setPreferredPackageId(rawPackageParam);
-  }, [rawEventParam, rawPlanParam, rawGuestsParam, rawTierParam, rawPackageParam]);
+    setIsCustomPlan(
+      rawCustomPlanParam === '1' || rawPackageParam === CUSTOM_PACKAGE_ID
+    );
+  }, [rawEventParam, rawPlanParam, rawGuestsParam, rawTierParam, rawPackageParam, rawCustomPlanParam]);
 
   // Helper to sync URL state smoothly
   const updateUrlParams = (
@@ -343,8 +355,13 @@ export function ProposalPageClient() {
     const url = new URL(window.location.href);
     url.searchParams.set('event', eventId);
     url.searchParams.set('plan', plan);
-    url.searchParams.set('guests', guests);
-    url.searchParams.set('tier', String(tier));
+    if (isCustomPlan) {
+      url.searchParams.delete('guests');
+      url.searchParams.delete('tier');
+    } else {
+      url.searchParams.set('guests', guests);
+      url.searchParams.set('tier', String(tier));
+    }
     if (removedKeys.length > 0) {
       url.searchParams.set('removed', removedKeys.join(','));
     } else {
@@ -487,6 +504,10 @@ export function ProposalPageClient() {
       (isAdminProposalMode && rawPackageParam) ||
       proposalData.packageSnapshot?.id ||
       proposalData.packageId;
+    const savedCustomPlan =
+      rawCustomPlanParam === '1' ||
+      targetPackageId === CUSTOM_PACKAGE_ID ||
+      proposalData.packageId === CUSTOM_PACKAGE_ID;
     const isSavedPackage =
       targetPackageId === proposalData.packageSnapshot?.id ||
       targetPackageId === proposalData.packageId;
@@ -559,6 +580,10 @@ export function ProposalPageClient() {
           )
           .map((item) => resolveProposalServiceSlug(item.serviceSlug, services))
       : [];
+    const restoredUpgradeIds =
+      savedState?.selectedUpgradeIds?.length
+        ? savedState.selectedUpgradeIds
+        : inferredUpgradeIds;
     const savedAlbumSheets = isSavedPackage
       ? optedServices.find((item) => item.serviceSlug.startsWith('photo-album'))?.quantity
       : undefined;
@@ -592,6 +617,7 @@ export function ProposalPageClient() {
     setActiveEventId(resolvedEventId);
     setActivePlan(savedPlan);
     setActiveGuests(savedGuestScale);
+    setIsCustomPlan(savedCustomPlan);
     setPreferredPackageId(targetPackageId);
     setSelectedTierOrder(
       isAdminProposalMode && rawTierParam
@@ -604,9 +630,7 @@ export function ProposalPageClient() {
     setUnselectedIncludedIds(
       isSavedPackage ? savedState?.excludedIncludedIds || inferredExcludedIds : []
     );
-    setSelectedUpgradeIds(
-      isSavedPackage ? savedState?.selectedUpgradeIds || inferredUpgradeIds : []
-    );
+    setSelectedUpgradeIds(isSavedPackage ? restoredUpgradeIds : []);
     setServiceDurationOverrides(
       isSavedPackage ? restoredDurationOverrides : {}
     );
@@ -644,6 +668,7 @@ export function ProposalPageClient() {
     rawPackageParam,
     rawPlanParam,
     rawProposalToken,
+    rawCustomPlanParam,
     rawTierParam,
     services,
   ]);
@@ -661,6 +686,7 @@ export function ProposalPageClient() {
     );
   }, [activeEvents, activeEventId]);
   const asksForShootSetting = isOutdoorShootEvent(currentEvent?.name);
+  const requiresShootSetting = asksForShootSetting && !isCustomPlan;
   const selectedShootSetting = SHOOT_SETTING_OPTIONS.find(
     (option) => option.id === shootSetting
   )?.label;
@@ -718,6 +744,23 @@ export function ProposalPageClient() {
 
   // Base package matching selectedTierOrder (1 = Essential, 2 = Signature, 3 = Premium)
   const basePackage = useMemo(() => {
+    if (isCustomPlan) {
+      return {
+        id: CUSTOM_PACKAGE_ID,
+        eventId: activeEventId,
+        name: 'Custom Plan',
+        audience: 'Choose only the services you need',
+        price: 0,
+        currency: 'INR',
+        priceLabel: formatINR(0),
+        duration: 'Custom',
+        durationTier,
+        includedServices: [],
+        deliverables: {},
+        sortOrder: 2,
+      } satisfies StudioPackage;
+    }
+
     if (eventPackages.length === 0) return null;
 
     let match = preferredPackageId
@@ -761,6 +804,8 @@ export function ProposalPageClient() {
       priceLabel: formatINR(dynamicPrice),
     };
   }, [
+    isCustomPlan,
+    activeEventId,
     eventPackages,
     selectedTierOrder,
     services,
@@ -963,9 +1008,24 @@ export function ProposalPageClient() {
             FEATURE_SERVICE_SLUGS[item.featureKey as keyof PackageIncludedFeatures]
           )
     );
+    const visibleServiceExclusions = new Set(includedSlugs);
+    const hasCanonicalCandidPhoto = services.some(
+      (service) => service.slug === 'candid-photography-standard' && service.isActive
+    );
+    if (hasCanonicalCandidPhoto) {
+      visibleServiceExclusions.add('candid-photography');
+      if (
+        includedSlugs.has('candid-photography') ||
+        includedSlugs.has('candid-photography-standard')
+      ) {
+        visibleServiceExclusions.add('candid-photography-standard');
+      }
+    }
 
     return services
-      .filter((service) => service.isActive && !includedSlugs.has(service.slug))
+      .filter(
+        (service) => service.isActive && !visibleServiceExclusions.has(service.slug)
+      )
       .map((service) => {
         const isAlbumService = service.slug.startsWith('photo-album');
         const defaultQuantity =
@@ -1177,12 +1237,13 @@ export function ProposalPageClient() {
     traditionalCameraSlug,
   ]);
 
-  const isCustomModified =
+  const hasCustomChanges =
     unselectedIncludedIds.length > 0 ||
     selectedUpgradeIds.length > 0 ||
     customAlbumSheets !== defaultSheetsForTier ||
     traditionalCameraQuantity !== defaultTraditionalCameraQuantity ||
     serviceQuantityAdjustments.modifications.length > 0;
+  const isCustomModified = isCustomPlan || hasCustomChanges;
 
   const { finalPrice, totalDelta, customizedModifications } = useMemo(() => {
     const base = basePackage?.price || 0;
@@ -1291,6 +1352,14 @@ export function ProposalPageClient() {
 
   // ─── 4. Derive Active Features & At-a-Glance Chips Dynamically (Zero Hardcoded Chips) ───
   const { baseFeatures, activeFeatures, activeChips } = useMemo(() => {
+    if (isCustomPlan) {
+      return {
+        baseFeatures: {} as Record<string, boolean>,
+        activeFeatures: {} as Record<string, boolean>,
+        activeChips: [] as { id: string; label: string; icon: React.ReactNode; isAdded?: boolean }[],
+      };
+    }
+
     if (!basePackage) {
       return {
         baseFeatures: {} as Record<string, boolean>,
@@ -1435,7 +1504,7 @@ export function ProposalPageClient() {
       activeFeatures: currentFeatures,
       activeChips: chips,
     };
-  }, [basePackage, services, unselectedIncludedIds]);
+  }, [basePackage, isCustomPlan, services, unselectedIncludedIds]);
 
   const customizedActiveServiceItems = useMemo(() => {
     if (!basePackage) return [];
@@ -1582,6 +1651,7 @@ export function ProposalPageClient() {
 
   // Handlers for tier switching and toggles
   const handleSwitchTier = (tierOrder: number) => {
+    setIsCustomPlan(false);
     setSelectedTierOrder(tierOrder);
     setPreferredPackageId(null);
     setUnselectedIncludedIds([]);
@@ -1598,9 +1668,31 @@ export function ProposalPageClient() {
     );
     const url = new URL(window.location.href);
     url.searchParams.delete('package');
+    url.searchParams.delete('custom');
     window.history.replaceState({}, '', url.toString());
     const tierName = tierOrder === 1 ? 'Essential' : tierOrder === 3 ? 'Premium' : 'Signature';
     toast.success(`Switched to ${tierName} tier preset.`);
+  };
+
+  const handleSwitchToCustomPlan = () => {
+    setIsCustomPlan(true);
+    setPreferredPackageId(null);
+    setUnselectedIncludedIds([]);
+    setSelectedUpgradeIds([]);
+    setServiceDurationOverrides({});
+    setServiceQuantityOverrides({});
+    setCustomAlbumSheets(defaultSheetsForTier);
+    setShootSetting(null);
+    setIsEditingIntake(false);
+    setIsOrderModalOpen(false);
+
+    const url = new URL(window.location.href);
+    url.searchParams.set('custom', '1');
+    ['package', 'tier', 'guests', 'removed', 'addons', 'shootSetting'].forEach((key) =>
+      url.searchParams.delete(key)
+    );
+    window.history.replaceState({}, '', url.toString());
+    toast.success('Custom Plan selected. Choose the services you need.');
   };
 
   const handleToggleBaseIncluded = (id: string) => {
@@ -1656,7 +1748,7 @@ export function ProposalPageClient() {
       [],
       []
     );
-    toast.success('Reset package to standard preset.');
+    toast.success(isCustomPlan ? 'Cleared custom plan selections.' : 'Reset package to standard preset.');
   };
 
   const renderServiceQuantityControl = (
@@ -1750,11 +1842,13 @@ export function ProposalPageClient() {
       `Here is our tailored proposal for our celebration:`,
       ``,
       `✨ Event: ${currentEvent?.name || 'Celebration'}`,
-      `📋 ${asksForShootSetting ? 'Shoot setting' : 'Guest count'}: ${
-        asksForShootSetting ? selectedShootSetting : guestsShortLabel
-      }`,
       `📦 Base Plan: ${basePackage?.name || 'Custom Plan'} (${formatINR(basePackage?.price || 0)})`,
     ];
+    if (requiresShootSetting) {
+      lines.splice(4, 0, `📋 Shoot setting: ${selectedShootSetting || 'To be confirmed'}`);
+    } else if (!isCustomPlan) {
+      lines.splice(4, 0, `📋 Guest count: ${guestsShortLabel}`);
+    }
 
     if (customizedModifications.length > 0) {
       lines.push(``);
@@ -1789,7 +1883,7 @@ export function ProposalPageClient() {
   };
 
   const handleWhatsAppSend = () => {
-    if (asksForShootSetting && !shootSetting) {
+    if (requiresShootSetting && !shootSetting) {
       toast.error('Please select Indoor, Outdoor, or Indoor & Outdoor.');
       return;
     }
@@ -1835,9 +1929,9 @@ export function ProposalPageClient() {
         : '';
     const combinedNotes = [
       `Proposal for ${currentEvent?.name || 'Event'} (${planShortLabel}${
-        asksForShootSetting ? '' : `, ${guestsShortLabel}`
+        requiresShootSetting || isCustomPlan ? '' : `, ${guestsShortLabel}`
       })`,
-      asksForShootSetting ? `Shoot setting: ${selectedShootSetting}` : '',
+      requiresShootSetting ? `Shoot setting: ${selectedShootSetting}` : '',
       startNote,
       endNote,
       `Base Package: ${basePackage?.name} (${formatINR(basePackage?.price || 0)})`,
@@ -1890,8 +1984,8 @@ export function ProposalPageClient() {
         albumSheets: customAlbumSheets,
         eventId: currentEvent?.id,
         plan: activePlan === 'full' ? 'full' : 'half',
-        guests: activeGuests,
-        shootSetting: shootSetting || undefined,
+        ...(isCustomPlan ? {} : { guests: activeGuests }),
+        shootSetting: requiresShootSetting ? shootSetting || undefined : undefined,
       },
     };
 
@@ -1946,7 +2040,7 @@ export function ProposalPageClient() {
   };
 
   const validateProposalDetails = () => {
-    if (asksForShootSetting && !shootSetting) {
+    if (requiresShootSetting && !shootSetting) {
       toast.error('Please select Indoor, Outdoor, or Indoor & Outdoor.');
       return false;
     }
@@ -2172,8 +2266,8 @@ export function ProposalPageClient() {
                 </div>
               </div>
 
-              {/* Question 2: Guest count or shoot setting */}
-              {asksForShootSetting ? (
+              {/* Question 2: Shoot setting when relevant; guest count is not needed for a custom plan */}
+              {requiresShootSetting ? (
                 <div className="space-y-2">
                   <label className="text-xs font-bold uppercase tracking-wider text-[#D8C78E]">
                     2. Where will the shoot take place?
@@ -2199,7 +2293,7 @@ export function ProposalPageClient() {
                     })}
                   </div>
                 </div>
-              ) : (
+              ) : !isCustomPlan ? (
                 <div className="space-y-2">
                   <label className="text-xs font-bold uppercase tracking-wider text-[#D8C78E]">
                     2. Expected Guest Count
@@ -2225,17 +2319,27 @@ export function ProposalPageClient() {
                     })}
                   </div>
                 </div>
-              )}
+              ) : null}
 
               <div className="pt-2 flex justify-end">
                 <Button
                   type="button"
                   onClick={() => {
-                    if (asksForShootSetting && !shootSetting) {
+                    if (requiresShootSetting && !shootSetting) {
                       toast.error('Please select Indoor, Outdoor, or Indoor & Outdoor.');
                       return;
                     }
                     setIsEditingIntake(false);
+                    if (isCustomPlan) {
+                      const url = new URL(window.location.href);
+                      url.searchParams.set('event', activeEventId);
+                      if (requiresShootSetting && shootSetting) {
+                        url.searchParams.set('shootSetting', shootSetting);
+                      }
+                      window.history.replaceState({}, '', url.toString());
+                      toast.success('Updated custom plan details.');
+                      return;
+                    }
                     const targetTier = activePlan === 'full' || activeGuests === 'grand' ? 3 : 2;
                     setSelectedTierOrder(targetTier);
                     setUnselectedIncludedIds([]);
@@ -2252,7 +2356,9 @@ export function ProposalPageClient() {
                   }}
                   className="bg-gradient-to-r from-[#C5B378] to-[#D8C78E] text-[#061E1C] font-bold px-6 py-2 text-xs"
                 >
-                  <span>View Customized Proposal →</span>
+                  <span>
+                    {isCustomPlan ? 'Save Custom Plan Details →' : 'View Customized Proposal →'}
+                  </span>
                 </Button>
               </div>
             </motion.div>
@@ -2270,9 +2376,11 @@ export function ProposalPageClient() {
           <div className="flex items-center gap-2 flex-wrap">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0E423E] border border-[#C5B378]/30 px-3 py-1 text-xs text-[#E6ECEB]/90 font-medium">
               <span>
-                {asksForShootSetting
+                {requiresShootSetting
                   ? selectedShootSetting || 'Select Shoot Setting'
-                  : guestsShortLabel}
+                  : isCustomPlan
+                    ? 'Custom Plan'
+                    : guestsShortLabel}
               </span>
             </span>
 
@@ -2282,7 +2390,13 @@ export function ProposalPageClient() {
               className="inline-flex items-center gap-1 text-xs font-semibold text-[#D8C78E] hover:text-white underline underline-offset-4 ml-1 transition-colors"
             >
               <Sliders className="h-3 w-3" />
-              <span>{isEditingIntake ? 'Hide Questions' : 'Edit Intake ▾'}</span>
+              <span>
+                {isEditingIntake
+                  ? 'Hide Questions'
+                  : isCustomPlan
+                    ? 'Edit Event Details ▾'
+                    : 'Edit Intake ▾'}
+              </span>
             </button>
           </div>
         </div>
@@ -2306,7 +2420,7 @@ export function ProposalPageClient() {
               </div>
             )}
 
-            {eventPackages.length > 0 && (
+            {eventPackages.length > 0 && !isCustomPlan && (
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-[#D8C78E] flex items-center gap-1.5">
@@ -2318,7 +2432,7 @@ export function ProposalPageClient() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
                   {eventPackages.map((pkg) => {
                     const order = pkg.sortOrder ?? 2;
                     const isSelected = order === selectedTierOrder;
@@ -2374,6 +2488,22 @@ export function ProposalPageClient() {
                       </button>
                     );
                   })}
+                  <button
+                    type="button"
+                    onClick={handleSwitchToCustomPlan}
+                    className="relative flex flex-col justify-between rounded-sm border border-[#C5B378]/25 bg-[#092E2B]/80 p-3.5 text-left transition-all hover:border-[#D8C78E]/60 hover:bg-[#0E423E] sm:p-4"
+                  >
+                    <div className="space-y-1">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#D8C78E]">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Custom Plan
+                      </span>
+                      <p className="font-serif text-lg font-bold text-white">Choose services</p>
+                      <p className="text-[11px] text-[#E6ECEB]/70">
+                        Start with everything unchecked.
+                      </p>
+                    </div>
+                  </button>
                 </div>
               </div>
             )}
@@ -2386,18 +2516,24 @@ export function ProposalPageClient() {
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xs font-bold uppercase tracking-wider text-[#D8C78E]">
-                        {basePackage.sortOrder === intakeRecommendedTier ? 'Recommended Plan' : 'Active Plan'}
+                        {isCustomPlan
+                          ? 'Custom Plan'
+                          : basePackage.sortOrder === intakeRecommendedTier
+                            ? 'Recommended Plan'
+                            : 'Active Plan'}
                       </span>
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#072421] border border-[#D8C78E]/40 px-2 py-0.5 text-[10px] font-bold text-[#D8C78E]">
-                        {basePackage.sortOrder === 3
-                          ? '👑 Royal Tier'
-                          : basePackage.sortOrder === 1
-                          ? '✨ Essential Tier'
-                          : '⭐ Signature Tier'}
+                        {isCustomPlan
+                          ? 'Select Services'
+                          : basePackage.sortOrder === 3
+                            ? '👑 Royal Tier'
+                            : basePackage.sortOrder === 1
+                              ? '✨ Essential Tier'
+                              : '⭐ Signature Tier'}
                       </span>
                       {isCustomModified ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#C5B378]/20 border border-[#D8C78E]/50 px-2 py-0.5 text-[10px] font-bold text-[#D8C78E]">
-                          Custom Plan Modified
+                          {isCustomPlan ? 'Custom Plan' : 'Custom Plan Modified'}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#072421]/60 border border-[#C5B378]/30 px-2 py-0.5 text-[10px] text-[#E6ECEB]/70">
@@ -2417,7 +2553,7 @@ export function ProposalPageClient() {
                     <p className="font-serif text-2xl sm:text-3xl font-bold text-white tracking-tight">
                       {formatINR(finalPrice)}
                     </p>
-                    {isCustomModified ? (
+                    {hasCustomChanges ? (
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <span className="text-[11px] text-[#E6ECEB]/70 font-mono">
                           Base: {formatINR(basePackage.price)}
@@ -2434,7 +2570,7 @@ export function ProposalPageClient() {
                       </div>
                     ) : (
                       <span className="text-[10px] text-[#E6ECEB]/50 mt-0.5">
-                        Base standard package
+                        {isCustomPlan ? 'No services selected yet' : 'Base standard package'}
                       </span>
                     )}
                   </div>
@@ -2551,11 +2687,13 @@ export function ProposalPageClient() {
                         Interactive Plan Configurator
                       </span>
                       <p className="text-[11px] text-[#E6ECEB]/70">
-                        Default included features are checked. Uncheck any item to apply deductions, or check upgrades below.
+                        {isCustomPlan
+                          ? 'All services start unchecked. Select each service you want included.'
+                          : 'Default included features are checked. Uncheck any item to apply deductions, or check upgrades below.'}
                       </p>
                     </div>
 
-                    {isCustomModified && (
+                    {hasCustomChanges && (
                       <button
                         type="button"
                         onClick={handleResetToDefault}
@@ -2956,10 +3094,14 @@ export function ProposalPageClient() {
                     {availableUpgrades.length > 0 && (
                       <div className="pt-2 pb-0.5">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-[#D8C78E]/80 block">
-                          Available Upgrades & Add-ons (Tap to Add)
+                          {isCustomPlan
+                            ? 'Available Services (select to include)'
+                            : 'Available Upgrades & Add-ons (Tap to Add)'}
                         </span>
                         <span className="text-[10px] text-[#E6ECEB]/55">
-                          Catalog services not included in this package. Prices update with the selected duration.
+                          {isCustomPlan
+                            ? 'Choose the services you need. Prices update with the selected duration.'
+                            : 'Catalog services not included in this package. Prices update with the selected duration.'}
                         </span>
                       </div>
                     )}
@@ -3188,6 +3330,18 @@ export function ProposalPageClient() {
                     {orderModalCloseButton}
                   </div>
 
+                  {!isCustomPlan && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleSwitchToCustomPlan}
+                      className="mt-4 w-full gap-2 border-[#C5B378]/40 text-[#F4E8C1] hover:bg-[#114A45]"
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      <span>Choose Custom Plan</span>
+                    </Button>
+                  )}
+
                   {/* Form */}
                   <form
                     onSubmit={(event) => {
@@ -3266,7 +3420,7 @@ export function ProposalPageClient() {
                       </div>
                     </div>
 
-                    {asksForShootSetting && (
+                    {requiresShootSetting && (
                       <fieldset className="space-y-1.5">
                         <legend className="text-xs font-semibold text-white/90">
                           Where will the shoot take place? *

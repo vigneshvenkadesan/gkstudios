@@ -22,6 +22,7 @@ import {
   BookingServiceOption,
   CalendarDayEntry,
   CUSTOM_PACKAGE_ID,
+  CUSTOM_PACKAGE_NAME,
   EVENT_CATEGORIES,
   EventCategory,
   normalizeEventCategory,
@@ -78,6 +79,7 @@ export function BookingSection({
 
   const [clientName, setClientName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [eventId, setEventId] = useState<string>(preselectedEventId || 'wedding');
   const [endDate, setEndDate] = useState('');
   const [eventTime, setEventTime] = useState('');
@@ -202,6 +204,12 @@ export function BookingSection({
       toast.error(msg);
       return;
     }
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      const msg = locale === 'ta' ? 'சரியான மின்னஞ்சல் முகவரியை உள்ளிடவும்.' : 'Enter a valid email address.';
+      setFormError(msg);
+      toast.error(msg);
+      return;
+    }
 
     const dayEntry = calendarEntryMap.get(selectedDate);
     if (dayEntry?.eventType === 'Studio Maintenance') {
@@ -248,17 +256,18 @@ export function BookingSection({
       const created = await submitBooking({
         clientName: clientName.trim(),
         phone: phone.trim(),
+        email: email.trim() || undefined,
         eventType: (selectedEvent?.name || eventId) as EventCategory,
         preferredDate: selectedDate,
         endDate: endDate && endDate >= selectedDate ? endDate : undefined,
         eventTime: eventTime || undefined,
         venue: venue.trim(),
         packageId,
-        packageName: selectedPackage?.name,
-        quotedAmount: totalAmount > 0 ? totalAmount : selectedPackage?.price,
+        packageName: selectedPackage?.name || CUSTOM_PACKAGE_NAME,
+        quotedAmount: totalAmount > 0 ? totalAmount : (selectedPackage?.price ?? 0),
         durationTier: selectedPackage?.durationTier ?? 'halfDay',
         optedServices: optedServices.length > 0 ? optedServices : undefined,
-        totalAmount: totalAmount > 0 ? totalAmount : selectedPackage?.price,
+        totalAmount: totalAmount > 0 ? totalAmount : (selectedPackage?.price ?? 0),
         requestedServices,
         notes: notes.trim(),
         termsAccepted: true,
@@ -271,6 +280,7 @@ export function BookingSection({
       toast.success(t('booking.saved', { reference: created.referenceCode }));
       setClientName('');
       setPhone('');
+      setEmail('');
       setVenue('');
       setEndDate('');
       setEventTime('');
@@ -438,6 +448,20 @@ export function BookingSection({
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder={t('booking.phonePlaceholder')}
                     className={`${inputBaseClass} font-mono placeholder:font-sans`}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label htmlFor="email" className="block text-xs font-medium text-[#D8C78E]">
+                    {t('booking.email')}
+                  </label>
+                  <input
+                    id="email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={t('booking.emailPlaceholder')}
+                    className={inputBaseClass}
                   />
                 </div>
               </div>
